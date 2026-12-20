@@ -10,3 +10,9 @@
 - Recorded remaining work in [status and TODO](ui-verification-status-todo.md).
 
 No application source, API, database or real authentication changes are included in this update. This is a documentation and verification contribution.
+
+
+## 2026-12-19
+
+- Synced the grey-box prototype with the commons docs and HANDOVER.md: forum links (mock forum and reports removed), display names, minors with guardian email, erasure without cancel, Current/Completed/Certified/Withdrawn lists, rejection reason and notice, date history, failed jobs, courses with no current run, suspended user. See [the sync checklist](UI%20Sync%20Checklist.md).
+- Pushed the prototype to src/ui. Type check, build and smoke tests (41/41) pass.
