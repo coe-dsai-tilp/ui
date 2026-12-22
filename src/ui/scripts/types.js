@@ -1,7 +1,14 @@
 // Writes TypeScript types from the schemas in src/API/api.json.
 // openapi-typescript cannot read OpenAPI 3.2, so this covers the subset used.
-import { readFileSync, writeFileSync } from 'node:fs';
-const api = JSON.parse(readFileSync(new URL('../../API/api.json', import.meta.url)));
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+// In commons, api.json sits at src/API/api.json. Elsewhere, set API_JSON to its path (audit U45).
+const path = process.env.API_JSON ?? fileURLToPath(new URL('../../API/api.json', import.meta.url));
+if (!existsSync(path)) {
+  console.error(`api.json not found at ${path}. Run this in the commons repo, or set API_JSON=<path to api.json>.`);
+  process.exit(1);
+}
+const api = JSON.parse(readFileSync(path, 'utf8'));
 const key = (k) => (/^[A-Za-z_]\w*$/.test(k) ? k : JSON.stringify(k));
 function t(s) {
   if (s === true || !s) return 'unknown';

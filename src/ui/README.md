@@ -1,6 +1,7 @@
 # Commons UI prototype
 
-Grey-box screens on stub data, following [docs/conduct-ui.md](../../docs/conduct-ui.md).
+Grey-box screens on stub data, following [docs/conduct-ui.md](https://github.com/coe-dsai-tilp/commons/blob/develop/docs/conduct-ui.md)
+in the commons repo.
 SvelteKit and Tailwind, client-side only, no PWA, no call to a real API.
 
 ```sh
@@ -9,7 +10,7 @@ npm run dev          # http://localhost:5173
 npm run check        # type check
 npm run build        # static output in build/
 npm run smoke        # after a build: renders every route in headless Chromium
-npm run types        # regenerate src/lib/api/schema.ts from ../API/api.json
+npm run types        # regenerate src/lib/api/schema.ts from commons src/API/api.json (or API_JSON=<path>)
 ```
 
 Pick a persona in the header, or add `?as=<persona>` to a URL: `visitor`,
@@ -48,7 +49,7 @@ screens behave. The API is the authority for all of them.
 
 ## Forum links
 
-The forum is a separate service ([docs/forum/ui.md](../../docs/forum/ui.md)).
+The forum is a separate service ([docs/forum/ui.md](https://github.com/coe-dsai-tilp/commons/blob/develop/docs/forum/ui.md) in the commons repo).
 This app only links to it, at `FORUM` in `src/lib/stub/data.ts` _(assumed)_:
 `/runs/{run}/discussions`, `/report-problem?run={run}&item={item}` and
 `/grievances/new`.

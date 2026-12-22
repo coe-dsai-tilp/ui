@@ -8,7 +8,7 @@
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
   import Guard from '#lib/components/Guard.svelte';
-  import { act, actions, allowed, can, db, findRun, isStaff, saveDates, say } from '#lib/stub/db.svelte.ts';
+  import { act, actions, allowed, can, canSeeRun, db, findRun, isStaff, saveDates, say, time, withOffset } from '#lib/stub/db.svelte.ts';
 
   const run = $derived(findRun(page.params.id ?? '') ?? error(404, 'No such run'));
   const label: Record<string, string> = { submit: 'Submit for approval', approve: 'Approve', reject: 'Send back to draft', archive: 'Archive', suspend: 'Take down', restore: 'Restore' };
@@ -18,6 +18,8 @@
   let reason = $state('');
   let form = $state({ name: '', starts_at: '', ends_at: '', enrol_opens_at: '', enrol_closes_at: '', capacity: '', access_mode: 'closed', access_audience: 'all' });
   const dates = ['enrol_opens_at', 'enrol_closes_at', 'starts_at', 'ends_at'] as const;
+  // One message per field, tied to its input (scenario 10, audit U22).
+  let errors: Record<string, string> = $state({});
 
   // Reload the form when another run is opened.
   $effect(() => {
@@ -32,17 +34,29 @@
 
   // PATCH /runs/{run} with If-Match
   function save() {
-    if (!form.name.trim()) return say('422 validation: a name is required.');
+    const e: Record<string, string> = {};
+    if (!form.name.trim()) e.name = 'A name is required.';
+    // Every time carries an offset, or the API answers 422 (api.md section 1, audit U18).
+    for (const k of dates) if (form[k] && !withOffset(form[k])) e[k] = 'Give a date and time with its offset, like 2027-01-05T09:00:00+05:30.';
+    const after = (a: (typeof dates)[number], b: (typeof dates)[number]) => form[a] && form[b] && !e[a] && !e[b] && time(form[b]) <= time(form[a]);
+    if (after('enrol_opens_at', 'enrol_closes_at')) e.enrol_closes_at = 'Enrolment must close after it opens.';
+    if (after('starts_at', 'ends_at')) e.ends_at = 'The run must end after it starts.';
+    if (form.capacity.trim() && (!/^\d+$/.test(form.capacity.trim()) || !Number.isSafeInteger(Number(form.capacity.trim())))) e.capacity = 'Capacity must be a non-negative safe whole number, or empty for no limit.';
+    errors = e;
+    if (Object.keys(e).length) return say(`422 validation: ${Object.keys(e).length} field(s) need fixing.`);
     const before = run.status;
     run.name = form.name.trim();
     saveDates(run, Object.fromEntries(dates.map((k) => [k, form[k] || null])));
-    run.capacity = form.capacity ? Number(form.capacity) : null;
+    run.capacity = form.capacity.trim() ? Number(form.capacity.trim()) : null;
     run.access_mode = form.access_mode as typeof run.access_mode;
     run.access_audience = run.access_mode === 'closed' ? null : (form.access_audience as 'all' | 'run_auditor');
     say(`200 saved.${run.status !== before ? ` The new dates moved the status to ${run.status}.` : ''} If access narrowed, the public copy is purged.`);
   }
 </script>
 
+{#if !canSeeRun(run)}
+  <Page title="404 not found"><p>Not found.</p></Page>
+{:else}
 <Page title="Manage: {run.name}" scenarios="04a, 12, 14">
   {#if !isStaff()}
     <Guard need="run.write">{null}</Guard>
@@ -56,11 +70,11 @@
       {/if}
       {#if open.length}
         {#if open.some((a) => ['reject', 'suspend', 'restore'].includes(a))}
-          <Input label="Reason (needed to send back, take down or restore)" bind:value={reason} />
+          <Input label="Reason (needed to send back, take down or restore)" bind:value={reason} error={errors.reason} />
         {/if}
         <div class="flex flex-wrap gap-2">
           {#each open as a (a)}
-            <Button onclick={() => { act(run, a, reason); reason = ''; }}>{label[a]}</Button>
+            <Button onclick={() => { errors = ['reject', 'suspend', 'restore'].includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {}; act(run, a, reason); if (!errors.reason) reason = ''; }}>{label[a]}</Button>
           {/each}
         </div>
       {:else}
@@ -70,13 +84,13 @@
     </Box>
     {#if can('run.write')}
       <Box title="Settings">
-        <Input label="Name" bind:value={form.name} />
+        <Input label="Name" bind:value={form.name} error={errors.name} />
         <fieldset class="space-y-2">
           <legend class="font-bold">Dates (IST, +05:30)</legend>
-          {#each dates as k (k)}<Input label={k.replaceAll('_', ' ')} bind:value={form[k]} />{/each}
+          {#each dates as k (k)}<Input label={k.replaceAll('_', ' ')} bind:value={form[k]} error={errors[k]} placeholder="2027-01-05T09:00:00+05:30" />{/each}
           <p class="text-sm">Leave "ends at" empty for a self-paced run. Changing a date moves the status to what the dates imply, also backward.</p>
         </fieldset>
-        <Input label="Capacity" type="text" inputmode="numeric" bind:value={form.capacity} />
+        <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} />
         <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} />
         {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} />{/if}
         <p class="text-sm">Certificate rules are future work.</p>
@@ -94,3 +108,4 @@
     {/if}
   {/if}
 </Page>
+{/if}
