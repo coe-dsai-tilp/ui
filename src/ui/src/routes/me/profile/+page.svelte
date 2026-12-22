@@ -12,10 +12,13 @@
   let textOnly = $state(!!me()?.meta.text_only);
   let roll = $state('');
   let apaar = $state('');
+  // The message is tied to the field (scenario 10, audit U22).
+  let nameError = $state('');
 
   // PATCH /users/me: display_name (never empty) and meta.
   function saveName() {
     const why = validName(shown);
+    nameError = why ?? '';
     if (why) return say(`422 validation: ${why}`);
     const u = me();
     if (u) u.display_name = shown.trim();
@@ -32,7 +35,7 @@
   {#if me()}
     <Box title="Display name">
       <p class="text-sm">Shown to other learners and staff. It cannot be empty.</p>
-      <Input label="Display name" bind:value={shown} />
+      <Input label="Display name" bind:value={shown} error={nameError} />
       <Button onclick={saveName}>Save name</Button>
     </Box>
     <Box title="Identity (locked)">

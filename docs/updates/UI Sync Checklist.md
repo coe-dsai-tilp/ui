@@ -34,6 +34,8 @@ Still a grey-box prototype. No styling was added.
 Unchanged and in sync: ==/==, ==/courses/[slug]==, ==/signin== (now shows display  
 names), ==/staff/question-banks==, ==/admin/incidents==, ==/verify== (future).  
   
+**Correction (2026-12-22):** ==/admin/incidents== was not in sync. It checked the persona's name, not the permission (UI audit U12). It is fixed in iteration 3 below. The UI audit also found that several "Done now" rows were not complete (Group B); iteration 3 fixes them.  
+  
 ## Checks  
   
 - ==npm run check==: 0 errors, 0 warnings.  
@@ -41,3 +43,20 @@ names), ==/staff/question-banks==, ==/admin/incidents==, ==/verify== (future).
 - ==npm run smoke==: 41 of 41 (was 32). New checks cover the forum links, the  
 - display name step, the three lists, erasure, date history, the approval  
 - queue, Courses with no current run and display names in lookups.  
+  
+## Iteration 3 (2026-12-22): UI audit fixes  
+  
+All 17 Group B findings of the UI audit (==archive/docs/ui-audit-log.md==) and U45 are fixed. The screens changed, what was wrong and the rule for each are in [ui-audit-group-b-fixes.md](ui-audit-group-b-fixes.md). Group A (design decisions) and Group C (later work) are not covered.  
+  
+**Checks**  
+  
+- ==npm run check==: 0 errors, 0 warnings.  
+- ==npm run build==: passes.  
+- ==npm run smoke==: 59 of 59 (was 41). It can now require that text is absent, and 18 checks test behaviour.  
+- ==scripts/learning-audit.py==: 47 of 47.  
+- ==scripts/learning-smoke-replay.py==: 59 of 59.  
+
+
+## Final merged UI verification
+
+All Group B findings and U45 are fixed and tested; see [final verification and scope limits](ui-final-verification.md).

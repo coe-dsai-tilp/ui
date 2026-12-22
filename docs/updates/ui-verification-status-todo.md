@@ -13,16 +13,22 @@ See [verification report](ui-verification-report.md) for details, scope limits a
 
 ## TODO
 
-- [ ] Agree the shared UI source baseline with the team. Tested source is the supplied iteration-2 ZIP, not yet established as the shared repository baseline.
-- [ ] Review proposed corrections and clarify re-authentication (F03) and the assumed forward-only progress rule (S01).
-- [ ] Reject enrolment in unavailable drafts and guard suspended Run content and progress (F04, F05).
-- [ ] Keep enrolment, scoped role grant and audit lifecycle consistent (F06-F08).
-- [ ] Synchronise progress summaries and isolate progress by enrolment (F01, S02); implement agreed progress transitions (S01).
-- [ ] Preserve per-user consent history and implement the agreed simulated re-authentication flow (F02, F03).
-- [ ] Correct first draft revision build and retain independent Run revision histories during navigation (S03, S04).
-- [ ] Retest each corrected issue, rerun the original applicable assertions, reassess scope entries, and run typecheck/build/smoke before review.
-- [ ] Verify the agreed UI baseline and changes on develop after merging. Do not push directly to master.
+Updated 2026-12-22, after the UI audit fixes ([Group B fixes](ui-audit-group-b-fixes.md)).
+
+- [x] Agree the shared UI source baseline with the team. The fixes start from ui `develop` at e49fad7.
+- [ ] Clarify re-authentication (F03). This is U13 in Group C of the UI audit. The forward-only progress rule (S01) is applied, following UI audit U15.
+- [x] Reject enrolment in unavailable drafts and guard suspended Run content and progress (F04, F05; UI audit U2, U1).
+- [x] Keep enrolment, scoped role grant and audit lifecycle consistent (F06-F08; UI audit U3).
+- [x] Synchronise progress summaries and isolate progress by enrolment (F01, S02); progress moves forward only (S01; UI audit U15).
+- [x] Preserve per-user consent history (F02; UI audit U14).
+- [ ] Implement the agreed simulated re-authentication flow (F03).
+- [x] Correct first draft revision build and retain independent Run revision histories during navigation (S03, S04; UI audit U41).
+- [x] Retest each corrected issue and run typecheck/build/smoke. See the testing section of the Group B fixes.
+- [x] Re-evaluate the original 67 entries together; 60 to 61 pass (one step depends on timing), 6 scope entries including deferred U13. See [final verification](ui-final-verification.md).
+- [ ] Separate human review and final retest after pulling the latest develop.
+- [ ] Group A decisions (U8, U9, U20, U27) and Group C items of the UI audit.
+- [ ] Verify the changes on develop after merging. Do not push directly to master.
 
 ## Scope
 
-The initial review is complete. Fixes and integration remain pending. The assessment covers client-only mock behaviour, not real service delivery, authentication, database or CDN operations.
+The initial review is complete. The fixes for every finding except F03 were made and tested on 2026-12-22. The assessment covers client-only mock behaviour, not real service delivery, authentication, database or CDN operations.

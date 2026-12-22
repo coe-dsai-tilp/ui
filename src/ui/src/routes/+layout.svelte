@@ -2,7 +2,7 @@
   import '../app.css';
   import { page } from '$app/state';
   import Msg from '#lib/components/Msg.svelte';
-  import { can, db, forum, isStaff, me, ui } from '#lib/stub/db.svelte.ts';
+  import { active, can, db, forum, isStaff, me, ui } from '#lib/stub/db.svelte.ts';
   import { personas } from '#lib/stub/data.ts';
 
   let { children } = $props();
@@ -25,7 +25,7 @@
       [
         ['Learn', [
           ['/', 'Catalogue', true],
-          ['/me', 'My learning', !!me()],
+          ['/me', 'My learning', active()],
           ['/me/notices', `Notices (${unread})`, !!me()]
         ]],
         ['Teach', [
@@ -58,7 +58,7 @@
             <a class="underline aria-[current=page]:font-bold" {href} aria-current={page.url.pathname === href ? 'page' : undefined}>{label}</a>
           {/each}
           {#if name === 'Learn' && can('report.handle')}
-            <a class="underline" href={forum.moderation}>Forum moderation (forum service)</a>
+            <a class="underline" href={forum.queue}>Forum moderation (forum service)</a>
           {/if}
         </div>
       {/each}

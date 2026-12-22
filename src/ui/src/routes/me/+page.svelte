@@ -3,7 +3,7 @@
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { db, me, say, ui } from '#lib/stub/db.svelte.ts';
+  import { active, db, me, ui, withdrawEnrolment, canSeeRun } from '#lib/stub/db.svelte.ts';
   import type { EnrolmentNext } from '#lib/api/pending.ts';
 
   const mine = $derived(db.enrolments.filter((e) => e.user.id === ui.persona));
@@ -19,13 +19,13 @@
     ['Withdrawn', mine.filter((e) => e.status === 'withdrawn' || e.status === 'removed')]
   ] as const);
 
-  // POST /enrolments/{id}/withdraw
-  function withdraw(e: EnrolmentNext) {
-    e.status = 'withdrawn';
-    say('Withdrawn. The learner grant has ended. Progress is kept.');
-  }
 </script>
 
+{#if !me()}
+  <Page title="401 unauthenticated"><p><a class="underline" href="/signin?next=/me">Sign in</a> to view learning.</p></Page>
+{:else if !active()}
+  <Page title="403 user-suspended"><p>Learning is unavailable for this account. <a class="underline" href="/me/notices">Read your notices</a>.</p></Page>
+{:else}
 <Page title="My learning" scenarios="05, 13">
   <p>Welcome, {me()?.display_name}.</p>
   {#if unread.length}
@@ -40,13 +40,13 @@
         <Table caption="{title} enrolments" head={['Course', 'Run', 'Progress', 'Action']}>
           {#each list as e (e.id)}
             <tr>
-              <td>{runOf(e)?.course.title}</td>
-              <td><a class="underline" href="/me/enrolments/{e.id}">{e.run.name}</a></td>
+              <td>{runOf(e) && canSeeRun(runOf(e)!) ? runOf(e)?.course.title : 'Unavailable run'}</td>
+              <td>{#if runOf(e) && canSeeRun(runOf(e)!)}<a class="underline" href="/me/enrolments/{e.id}">{e.run.name}</a>{:else}Not available{/if}</td>
               <td>{e.progress_summary.done} of {e.progress_summary.total} done</td>
               <td>
-                {#if e.status === 'enrolled'}
-                  <div class="flex gap-2"><a class="underline" href="/runs/{e.run.id}">Continue</a><Button onclick={() => withdraw(e)}>Withdraw</Button></div>
-                {:else}<a class="underline" href="/runs/{e.run.id}">Open run</a>{/if}
+                {#if e.status === 'enrolled' && runOf(e) && canSeeRun(runOf(e)!)}
+                  <div class="flex gap-2"><a class="underline" href="/runs/{e.run.id}">Continue</a><Button onclick={() => withdrawEnrolment(e)}>Withdraw</Button></div>
+                {:else if runOf(e) && canSeeRun(runOf(e)!)}<a class="underline" href="/runs/{e.run.id}">Open run</a>{/if}
               </td>
             </tr>
           {/each}
@@ -59,3 +59,5 @@
     </Box>
   {/each}
 </Page>
+
+{/if}

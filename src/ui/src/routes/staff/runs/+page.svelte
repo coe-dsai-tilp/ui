@@ -13,6 +13,8 @@
   let status = $state('');
   let name = $state('');
   let forkOf = $state('');
+  // The message is tied to the field (scenario 10, audit U22).
+  let nameError = $state('');
   // GET /runs?status= : the Runs the caller works on, newest first.
   const list = $derived(db.runs.filter((r) => !status || r.status === status));
   const toApprove = $derived(can('run.approve') ? db.runs.filter((r) => r.status === 'submitted') : []);
@@ -21,7 +23,8 @@
 
   // POST /courses/{course}/runs
   function create() {
-    if (!name.trim()) return say('422 validation: a name is required.');
+    nameError = name.trim() ? '' : 'A name is required.';
+    if (nameError) return say(`422 validation: ${nameError}`);
     const n = db.runs.length + 1;
     const code = (0x0c0 + n).toString(16).padStart(3, '0');
     db.runs.push({ ...(JSON.parse(JSON.stringify(db.runs[0])) as Run), id: `run-t${n}`, code, short: `a3f-${code}`, name, status: 'draft', access_mode: 'closed', access_audience: null, current_rev: null, starts_at: null, ends_at: null, enrol_opens_at: null, enrol_closes_at: null, created_at: now, updated_at: now });
@@ -56,7 +59,7 @@
     </Box>
     {#if can('run.create')}
       <Box title="New run of Data literacy">
-        <Input label="Name" bind:value={name} />
+        <Input label="Name" bind:value={name} error={nameError} />
         <Select label="Copy repository from (optional)" options={['', ...db.runs.map((r) => r.short)]} bind:value={forkOf} />
         <Button onclick={create}>Create draft</Button>
         <p class="text-sm">You become its author and course moderator.</p>

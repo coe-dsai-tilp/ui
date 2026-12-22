@@ -5,7 +5,7 @@
   import Input from '#lib/components/Input.svelte';
   import Select from '#lib/components/Select.svelte';
   import Check from '#lib/components/Check.svelte';
-  import { me, say } from '#lib/stub/db.svelte.ts';
+  import { me, recordConsent, say } from '#lib/stub/db.svelte.ts';
   import { now } from '#lib/stub/data.ts';
   import { suggest, validName } from '#lib/stub/names.ts';
 
@@ -20,15 +20,20 @@
   let shown = $state(me()?.display_name ?? '');
   let options = $state(suggest(me()?.legal_name ?? '', 0));
   let round = 0;
+  // One message per field, tied to its input (scenario 02 and 10, audit U22).
+  let errors: Record<string, string> = $state({});
 
   const minor = (d: string) => !!d && d > `${Number(now.slice(0, 4)) - 18}${now.slice(4, 10)}`;
 
   function details() {
+    const e: Record<string, string> = {};
     // A 12 digit number looks like a UIDAI number. It is never stored (scenario 02).
-    if (/^\d{4}\s?\d{4}\s?\d{4}$/.test(apaar.trim())) return say('422 validation: do not enter an Aadhaar number. It is not stored.');
-    if (!dob) return say('422 validation: date of birth is required.');
+    if (/^\d{4}\s?\d{4}\s?\d{4}$/.test(apaar.trim())) e.apaar = 'Do not enter an Aadhaar number. It is not stored.';
+    if (!dob) e.dob = 'Date of birth is required.';
     // A minor's on-boarding also takes guardian_email (api.md flow 1, step 6).
-    if (minor(dob) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(guardian.trim())) return say("422 validation: a guardian's email is required for learners under 18.");
+    if (minor(dob) && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(guardian.trim())) e.guardian = "A guardian's email is required for learners under 18.";
+    errors = e;
+    if (Object.keys(e).length) return say(`422 validation: ${Object.values(e).join(' ')}`);
     say('');
     step = 3;
   }
@@ -39,6 +44,7 @@
   }
   function pickName() {
     const why = validName(shown);
+    errors = why ? { shown: why } : {};
     if (why) return say(`422 validation: ${why}`);
     say('');
     step = 4;
@@ -54,6 +60,9 @@
     u.apaar_abc_id = apaar || null;
     u.display_name = shown.trim();
     u.onboarding = { ...u.onboarding, finished: true, finished_at: now };
+    // The request carries consents[]: platform use, and marketing only if ticked (scenario 02 step 5).
+    recordConsent('platform_use', 'grant');
+    if (marketing) recordConsent('marketing', 'grant');
     step = 5;
   }
 </script>
@@ -83,12 +92,12 @@
       <Box title="Your details">
         <p>Name from your sign-in provider: <strong>{me()?.legal_name}</strong></p>
         <p>Email: {me()?.email} (matches the allowed pattern)</p>
-        <Input label="Date of birth" type="date" bind:value={dob} />
+        <Input label="Date of birth" type="date" bind:value={dob} error={errors.dob} />
         {#if minor(dob)}
-          <Input label="Guardian's email (required, you are under 18)" type="email" bind:value={guardian} />
+          <Input label="Guardian's email (required, you are under 18)" type="email" bind:value={guardian} error={errors.guardian} />
           <p class="text-sm">You may enrol. Your guardian gets an email naming each run you join.</p>
         {/if}
-        <Input label="APAAR / ABC ID (optional)" bind:value={apaar} />
+        <Input label="APAAR / ABC ID (optional)" bind:value={apaar} error={errors.apaar} />
         <div class="flex gap-2"><Button onclick={() => (step = 1)}>Back</Button><Button onclick={details}>Continue</Button></div>
       </Box>
     {:else if step === 3}
@@ -101,7 +110,7 @@
           {/each}
         </fieldset>
         <Button onclick={shuffle}>Shuffle suggestions</Button>
-        <Input label="Or type your own (1 to 64 characters, at least one letter)" bind:value={shown} />
+        <Input label="Or type your own (1 to 64 characters, at least one letter)" bind:value={shown} error={errors.shown} />
         <div class="flex gap-2"><Button onclick={() => (step = 2)}>Back</Button><Button onclick={pickName}>Continue</Button></div>
       </Box>
     {:else if step === 4}

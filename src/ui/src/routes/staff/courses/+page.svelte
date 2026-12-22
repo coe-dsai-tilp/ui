@@ -11,12 +11,18 @@
   let slug = $state('');
   let title = $state('');
   let summary = $state('');
+  // One message per field, tied to its input (scenario 10, audit U22).
+  let errors: Record<string, string> = $state({});
 
   // POST /orgs/{id}/courses
   function create() {
-    if (!/^[a-z][a-z0-9-]{2,39}$/.test(slug)) return say('422 validation: slug is 3 to 40 of a-z, 0-9 and hyphen, starting with a letter.');
-    if (db.courses.some((c) => c.slug === slug)) return say('409 slug is taken.');
-    if (!title.trim()) return say('422 validation: a title is required.');
+    const e: Record<string, string> = {};
+    if (!/^[a-z][a-z0-9-]{2,39}$/.test(slug)) e.slug = 'Slug is 3 to 40 of a-z, 0-9 and hyphen, starting with a letter.';
+    else if (db.courses.some((c) => c.slug === slug)) e.slug = 'This slug is taken.';
+    if (!title.trim()) e.title = 'A title is required.';
+    errors = e;
+    if (e.slug === 'This slug is taken.' && !e.title) return say('409 slug is taken.');
+    if (Object.keys(e).length) return say(`422 validation: ${Object.values(e).join(' ')}`);
     const n = db.courses.length + 1;
     db.courses.push({ id: `course-${n}`, code: (0xb10 + n).toString(16), slug, org, title, summary, meta: {}, current_runs: [], created_at: now, updated_at: now });
     say('201 course created.');
@@ -38,8 +44,8 @@
     </Table>
     {#if can('course.create')}
       <Box title="New course in {org.name}">
-        <Input label="Slug" bind:value={slug} />
-        <Input label="Title" bind:value={title} />
+        <Input label="Slug" bind:value={slug} error={errors.slug} />
+        <Input label="Title" bind:value={title} error={errors.title} />
         <Input label="Summary" bind:value={summary} />
         <Button onclick={create}>Create course</Button>
       </Box>

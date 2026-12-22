@@ -1,5 +1,5 @@
 // Shared stub entities in api.json shapes. Screen-only data sits beside each route.
-import type { Course, OutlineItem, Run } from '#lib/api/schema.ts';
+import type { Consent, Course, OutlineItem, Run } from '#lib/api/schema.ts';
 import type { EnrolmentNext, NoticeNext, UserNext } from '#lib/api/pending.ts';
 
 export const now = '2026-12-11T10:00:00+05:30';
@@ -109,5 +109,26 @@ export interface Grant { id: string; user: { id: string }; role: string; scope: 
 const from = '2026-11-01T09:00:00+05:30';
 export const grants: Grant[] = [
   { id: 'g1', user: { id: 'author' }, role: 'author', scope: 'course a3f', valid_from: from, valid_to: null },
-  { id: 'g2', user: { id: 'learner' }, role: 'learner', scope: 'run a3f-0b4', valid_from: from, valid_to: null }
+  { id: 'g2', user: { id: 'learner' }, role: 'learner', scope: 'run a3f-0b4', valid_from: from, valid_to: null },
+  { id: 'g3', user: { id: 'learner' }, role: 'learner', scope: 'run a3f-0b2', valid_from: from, valid_to: null }
 ];
+
+// The consent ledger per User (api.md 5.1). Append-only.
+const notice = { notice_version: 'https://forge.example/privacy/raw/commit/4f1c9e2/notice.md', notice_sha256: 'a'.repeat(64), source: 'web' as const, given_by: null };
+export const consent = (id: string, purpose: Consent['purpose'], action: Consent['action'], at: string): Consent =>
+  ({ id, purpose, action, recorded_at: at, created_at: at, ...notice });
+const agreed = '2026-11-02T11:20:00+05:30';
+export const consents: Record<string, Consent[]> = Object.fromEntries(
+  Object.values(users)
+    .filter((u) => u.onboarding.finished)
+    .map((u) => [u.id, [consent(`${u.id}-c1`, 'platform_use', 'grant', agreed), consent(`${u.id}-c2`, 'marketing', 'grant', agreed)]])
+);
+
+// Revisions per Run, append only (api.md 5.5). A Run with no current_rev has none.
+const revs = [
+  { rev_no: 1, at: '2026-11-20T10:00:00+05:30', by: 'Farid Khan', note: 'First build' },
+  { rev_no: 2, at: '2026-12-05T12:00:00+05:30', by: 'Farid Khan', note: 'Fix a typo in week 1' }
+];
+export const revisions: Record<string, { rev_no: number; at: string; by: string; note: string }[]> = Object.fromEntries(
+  runs.map((r) => [r.id, revs.filter((x) => x.rev_no <= (r.current_rev ?? 0)).reverse()])
+);

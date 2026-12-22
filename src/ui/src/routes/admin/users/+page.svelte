@@ -5,27 +5,27 @@
   import Input from '#lib/components/Input.svelte';
   import Select from '#lib/components/Select.svelte';
   import Guard from '#lib/components/Guard.svelte';
-  import { can, db, say } from '#lib/stub/db.svelte.ts';
+  import { can, correctIdentity, db, toggleUserSuspension } from '#lib/stub/db.svelte.ts';
 
   let id = $state('learner');
   let reason = $state('');
+  let why = $state('');
+  // One message per field, tied to its input (scenario 10, audit U22).
+  let errors: Record<string, string> = $state({});
   let name = $state('');
   const user = $derived(db.users[id]);
 
   // POST /users/{id}/suspend, /unsuspend
   function toggle() {
-    if (!reason.trim()) return say('422 validation: a reason is required.');
-    if (user.status !== 'active' && user.status !== 'suspended') return say('409 invalid-transition.');
-    user.status = user.status === 'active' ? 'suspended' : 'active';
-    say(`200 user is ${user.status}.`);
-    reason = '';
+    // The error is tied to the Reason field (audit U22); the store action audits and notifies (audit U38).
+    errors = reason.trim() ? {} : { reason: 'A reason is required.' };
+    if (toggleUserSuspension(id, reason)) reason = '';
   }
-  // POST /users/{id}/identity-correction
+  // POST /users/{id}/identity-correction. Needs user.correct_identity and its own reason (api.md 5.1, audit U5).
   function correct() {
-    if (!reason.trim() || !name.trim()) return say('422 validation: a new name and a reason are required.');
-    user.legal_name = name;
-    say('200 corrected. Old and new values are audited.');
-    reason = name = '';
+    errors = { ...(name.trim() ? {} : { name: 'Enter the new legal name.' }), ...(why.trim() ? {} : { why: 'A reason is required.' }) };
+    correctIdentity(user, name, why);
+    why = name = '';
   }
 </script>
 
@@ -42,10 +42,15 @@
       {#if user.status === 'erasure_pending'}<p class="text-sm">Erasure pending. It can be stopped only within the grace period, by hand (docs/sop-erasure-cancel.md).</p>{/if}
     </Box>
     {#if can('user.suspend')}
-      <Input label="Reason" bind:value={reason} />
-      <Button onclick={toggle}>{user.status === 'suspended' ? 'Unsuspend' : 'Suspend'}</Button>
+      <Box title="Suspend or unsuspend">
+        <Input label="Reason" bind:value={reason} error={errors.reason} />
+        <Button onclick={toggle}>{user.status === 'suspended' ? 'Unsuspend' : 'Suspend'}</Button>
+      </Box>
+    {/if}
+    {#if can('user.correct_identity')}
       <Box title="Correct locked identity">
-        <Input label="New legal name" bind:value={name} />
+        <Input label="New legal name" bind:value={name} error={errors.name} />
+        <Input label="Reason for the correction" bind:value={why} error={errors.why} />
         <Button onclick={correct}>Correct</Button>
       </Box>
     {/if}

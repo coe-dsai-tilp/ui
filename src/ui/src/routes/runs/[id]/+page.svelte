@@ -3,18 +3,21 @@
   import { page } from '$app/state';
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
-    import { enrolmentFor, findRun, forum, hidden, isEnrolled, isStaff, me, readable } from '#lib/stub/db.svelte.ts';
-  import { items } from '#lib/stub/data.ts';
+  import { active, canSeeRun, canPreviewItems, enrolmentFor, enrolProblem, findRun, forum, isEnrolled, isStaff, me, readable } from '#lib/stub/db.svelte.ts';
+  import { runItems } from '#lib/stub/db.svelte.ts';
 
   const run = $derived(findRun(page.params.id ?? '') ?? error(404, 'No such run'));
-  const all = $derived(items(run.code).filter((i) => !i.flags.hidden));
+  const visible = $derived(canSeeRun(run));
+  const all = $derived(runItems(run).filter((i) => !i.flags.hidden || canPreviewItems()));
   const modules = $derived([...new Set(all.map((i) => i.module))]);
 </script>
 
+{#if !visible}
+  <Page title="404 not found"><p>Not found.</p></Page>
+{:else if me() && !active()}
+  <Page title="403 user-suspended"><p>Learning is unavailable for this account.</p></Page>
+{:else}
 <Page title="{run.course.title}: {run.name}" scenarios="01, 10, 11, 12, 13">
-  {#if hidden(run) && !isStaff()}
-    <p>{run.status === 'suspended' ? 'This run is paused.' : '404 not found.'}</p>
-  {:else}
     <Box title="About this run">
       <dl class="grid grid-cols-[max-content_1fr] gap-x-4 text-sm">
         <dt>Status</dt><dd>{run.status}</dd>
@@ -29,8 +32,10 @@
         <p>You are enrolled. <a class="underline" href="/me/enrolments/{enrolmentFor(run.id)?.id}">See progress</a></p>
       {:else if !me()}
         <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
-      {:else}
+      {:else if !enrolProblem(run)}
         <p><a class="underline" href="/runs/{run.id}/enrol">Enrol in this run</a></p>
+      {:else}
+        <p>{enrolProblem(run)}</p>
       {/if}
       <p>
         <a class="underline" href={forum.discussion(run)}>Discussion (forum service)</a>
@@ -51,5 +56,5 @@
       </Box>
     {/each}
     <p class="text-sm">Found a problem in an item? Open it and use "Report a problem".</p>
-  {/if}
 </Page>
+{/if}
