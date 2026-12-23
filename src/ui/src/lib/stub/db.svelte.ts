@@ -338,6 +338,10 @@ export function grantRole(userId: string, role: string, scope: string) {
   if (role === 'learner') {
     const run = db.runs.find((r) => scope === `run ${r.short}`);
     if (!run) return say('422 validation: learner is granted at Run scope only.');
+    // The admin path skips only the window and capacity. The User checks of flow 4 step 1 still hold (assumed).
+    const target = db.users[userId];
+    if (target?.status !== 'active') return say('403 user-suspended: the user is not active.');
+    if (!target.onboarding.finished) return say('403 onboarding-required: the user has not finished on-boarding.');
     if (hidden(run) || !run.current_rev) return say('409 enrolment-closed. The Run must be published.');
     const old = db.enrolments.find((e) => e.user.id === userId && e.run.id === run.id);
     // An active Enrolment gives 409; a withdrawn or removed one is reactivated (api.md flow 4).

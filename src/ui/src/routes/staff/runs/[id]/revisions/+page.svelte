@@ -37,6 +37,8 @@
   // POST /runs/{run}/revisions
   function append(kind: 'bundle' | 'forge' | 'schedule') {
     errors = {};
+    // A schedule patch copies the current revision, so there must be one (api.md flow 2).
+    if (kind === 'schedule' && !run.current_rev) return say('409 invalid-transition: build a revision before changing the schedule.');
     if (!note.trim()) {
       errors = { note: 'A note is required.' };
       return say('422 validation: a note is required.');
@@ -91,28 +93,32 @@
       <Button onclick={() => append('forge')}>Build commit</Button>
     </Box>
     <Box title="Schedule (IST, +05:30 is added when saved)">
-      <Table caption="Item schedule" head={['Item', 'Flags', 'Starts', 'Ends']}>
-        {#each list as i (i.item_id)}
-          <tr>
-            <td>{i.item_id} {i.title}</td>
-            <td>{[i.flags.teaser && 'teaser', i.flags.preview && 'preview', i.flags.hidden && 'hidden'].filter(Boolean).join(', ')}</td>
-            {#if times[i.item_id]}
-              <td><input class="border" aria-label="Start of {i.title}" type="datetime-local" bind:value={times[i.item_id].starts_at} /></td>
-              <td>
-                <input class="border" aria-label="End of {i.title}" type="datetime-local" bind:value={times[i.item_id].ends_at} aria-invalid={errors[`end-${i.item_id}`] ? 'true' : undefined} aria-describedby={errors[`end-${i.item_id}`] ? `end-error-${i.item_id}` : undefined} />
-                {#if errors[`end-${i.item_id}`]}<p id="end-error-{i.item_id}" class="text-sm font-bold">Error: {errors[`end-${i.item_id}`]}</p>{/if}
-              </td>
-            {/if}
-          </tr>
-        {/each}
-      </Table>
-      <p class="text-sm">Teaser and preview flags come from the bundle manifest.</p>
-      <Button onclick={() => append('schedule')}>Save schedule</Button>
-      <Table caption="Item schedule history" head={['Revision', 'Item', 'Field', 'Old', 'New', 'When']}>
-        {#each db.itemScheduleHistory[run.id] ?? [] as change}
-          <tr><td>{change.rev}</td><td>{change.item}</td><td>{change.field}</td><td>{change.old ?? 'not set'}</td><td>{change.new ?? 'not set'}</td><td>{change.at}</td></tr>
-        {/each}
-      </Table>
+      {#if run.current_rev}
+        <Table caption="Item schedule" head={['Item', 'Flags', 'Starts', 'Ends']}>
+          {#each list as i (i.item_id)}
+            <tr>
+              <td>{i.item_id} {i.title}</td>
+              <td>{[i.flags.teaser && 'teaser', i.flags.preview && 'preview', i.flags.hidden && 'hidden'].filter(Boolean).join(', ')}</td>
+              {#if times[i.item_id]}
+                <td><input class="border" aria-label="Start of {i.title}" type="datetime-local" bind:value={times[i.item_id].starts_at} /></td>
+                <td>
+                  <input class="border" aria-label="End of {i.title}" type="datetime-local" bind:value={times[i.item_id].ends_at} aria-invalid={errors[`end-${i.item_id}`] ? 'true' : undefined} aria-describedby={errors[`end-${i.item_id}`] ? `end-error-${i.item_id}` : undefined} />
+                  {#if errors[`end-${i.item_id}`]}<p id="end-error-{i.item_id}" class="text-sm font-bold">Error: {errors[`end-${i.item_id}`]}</p>{/if}
+                </td>
+              {/if}
+            </tr>
+          {/each}
+        </Table>
+        <p class="text-sm">Teaser and preview flags come from the bundle manifest.</p>
+        <Button onclick={() => append('schedule')}>Save schedule</Button>
+        <Table caption="Item schedule history" head={['Revision', 'Item', 'Field', 'Old', 'New', 'When']}>
+          {#each db.itemScheduleHistory[run.id] ?? [] as change}
+            <tr><td>{change.rev}</td><td>{change.item}</td><td>{change.field}</td><td>{change.old ?? 'not set'}</td><td>{change.new ?? 'not set'}</td><td>{change.at}</td></tr>
+          {/each}
+        </Table>
+      {:else}
+        <p class="text-sm">Build the first revision before setting a schedule.</p>
+      {/if}
     </Box>
     <Box title="Jobs">
       <Table caption="Build jobs" head={['Job', 'Kind', 'Status', 'Warnings or failure']}>

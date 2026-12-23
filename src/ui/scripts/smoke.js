@@ -78,7 +78,9 @@ const routes = [
   ['/runs/run-t3/items/a3f-0b4-01', 'learner', 'Play or pause video', 'absent'],
   // Behaviour: a Run with no revision shows none from another Run (api.md 5.5; audit U41).
   ['/staff/runs/run-t4/revisions', 'author', 'No revisions yet'],
-  ['/staff/runs/run-t4/revisions', 'author', 'Fix a typo in week 1', 'absent']
+  ['/staff/runs/run-t4/revisions', 'author', 'Fix a typo in week 1', 'absent'],
+  // Behaviour: no schedule without a revision to copy (api.md flow 2; audit K2).
+  ['/staff/runs/run-t4/revisions', 'author', 'Save schedule', 'absent']
 ];
 
 const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(port), '--strictPort'], { stdio: 'ignore' });

@@ -1,5 +1,10 @@
 # UI verification changelog
 
+## 2026-12-23: fixes from the claims audit
+
+- Fixed K1 and K2 of [the claims audit](../audit/audit-log-20261223T042702.md). An admin `learner` grant now needs an active, on-boarded user _(assumed reading of api.md flow 4)_. A schedule save now needs a current revision.
+- Check and build pass. Smoke 60/60, learning audit 47/47, smoke replay 60/60, admin audit 52/52. The scenario suite gives 60 passes, 6 scope entries and the one known failure (K6).
+
 ## 2026-12-22 — follow-up fixes
 
 - Corrected oversized capacity validation (U18), revocation of completed learner grants and draft admin enrolment (U19/U2), and restricted staff route title visibility (U4).
