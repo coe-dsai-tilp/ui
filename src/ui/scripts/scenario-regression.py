@@ -1,5 +1,10 @@
+"""The 67-entry scenario matrix of the verification report, adapted to the corrected screens.
+Run against a built preview at UI_BASE. CHROMIUM may name a browser; otherwise chromium on the
+path is used, or Playwright's own Chromium. Set SCREENSHOTS=1 to keep evidence screenshots.
+Exits non-zero if any step fails or is blocked.
+"""
 from playwright.sync_api import sync_playwright
-import json, os, traceback
+import json, os, re, shutil, traceback
 from pathlib import Path
 BASE=os.environ.get('UI_BASE','http://127.0.0.1:4399')
 out=Path(os.environ.get('AUDIT_OUT','scenario-results')); out.mkdir(parents=True,exist_ok=True)
@@ -19,6 +24,10 @@ def switch(p): page.locator('header select').select_option(p)
 def field(t,v): page.get_by_label(t,exact=True).fill(v)
 def check(t): page.get_by_label(t,exact=True).check()
 def status(): return page.get_by_role('status').inner_text()
+def paused(): return page.locator('main p',has_text='"T3: self-paced" was paused').count()
+def shot(name):
+    # Screenshots only on request: conduct-ui.md discourages screenshot scripts.
+    if os.environ.get('SCREENSHOTS')=='1': page.screenshot(path=str(out/name))
 def row_contains(needle,second): return page.get_by_role('row').filter(has_text=needle).filter(has_text=second).count()>0
 def run(s,f):
     try: f()
@@ -120,6 +129,8 @@ def s11():
 def s12():
     open_('/runs/run-t4/enrol','learner')
     verify('12','Nonpublic draft direct enrol URL','Cannot enrol in a draft Run',contains('404 not found') and page.get_by_role('button',name='Accept and enrol').count()==0,txt()[:150])
+    # Count the learner's paused notices first: the seed already holds one (audit K7).
+    open_('/me/notices','learner'); before=paused()
     open_('/staff/runs/run-t3','author')
     verify('12','Author permission','No Take down button',page.get_by_role('button',name='Take down',exact=True).count()==0,'Take down hidden')
     switch('org_admin'); click('Take down'); verify('12','Missing reason','422 validation','422' in status(),status())
@@ -129,8 +140,10 @@ def s12():
     verify('12','Catalogue after suspension','T3 excluded',not contains('T3: self-paced'),txt()[:250])
     page.evaluate("() => { const a=document.createElement('a'); a.href='/runs/run-t3/items/a3f-0b4-02'; a.id='test-direct'; a.textContent='Test direct link'; document.body.append(a) }"); page.locator('#test-direct').click(); page.wait_for_url(BASE+'/runs/run-t3/items/a3f-0b4-02')
     verify('12','Enrolled learner direct item','Blocked after suspension',contains('404 not found'),txt()[:235])
-    page.screenshot(path=str(out/'scenario12-evidence.png'))
-    page.get_by_role('link',name=__import__('re').compile('^Notices')).first.click(); verify('12','Notice to learner','Paused notice',contains('was paused'),txt()[:250])
+    shot('scenario12-evidence.png')
+    # Wait for the Notices page before reading it (audit K6), and require one new notice (audit K7).
+    page.get_by_role('link',name=re.compile('^Notices')).first.click(); page.wait_for_url(BASE+'/me/notices'); page.locator('main h1',has_text='Notices').wait_for()
+    after=paused(); verify('12','Notice to learner','One new paused notice',after==before+1,f'{before} paused notices before the takedown, {after} after')
     switch('log_auditor'); link('Audit')
     verify('12','Audit event','run.suspend',contains('run.suspend'),txt()[:250])
     switch('org_admin'); link('Runs'); link('T3: self-paced'); field('Reason (needed to send back, take down or restore)','Local restore'); click('Restore')
@@ -150,7 +163,7 @@ def s13():
     switch('org_admin'); link('Roles')
     grant=page.get_by_role('row').filter(has_text='run a3f-0b4').filter(has_text='learner')
     verify('13','Withdrawal ends seeded grant','Until date and no End button',grant.get_by_role('button',name='End',exact=True).count()==0,grant.inner_text() if grant.count() else 'No matching grant')
-    page.screenshot(path=str(out/'scenario13-evidence.png'))
+    shot('scenario13-evidence.png')
     switch('learner'); link('Catalogue'); link('Open Data literacy'); link('T2: Jan 2027 batch'); link('Enrol in this run'); click('Accept and enrol')
     page.wait_for_timeout(200); link('My learning')
     verify('13','Re-enrol','One T2 row only',page.get_by_role('row').filter(has_text='T2: Jan 2027 batch').count()==1,txt()[:280])
@@ -161,8 +174,12 @@ def s14():
     verify('14','Staff status filter','Only archived batch',contains('T1: 2025 batch') and not contains('T2: Jan 2027 batch'),txt()[:300])
     record('14','Separate scoped Authors/independent revisions','Cross-scope restrictions and independent per-Run histories','Source stub hardcodes author access across Runs; not fully covered here','PARTIAL')
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/tmp/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
     page=b.new_page(viewport={'width':1280,'height':900});page.set_default_timeout(3500)
     for s,fn in [('01',s01),('02',s02),('03',s03),('04a',s04),('05',s05),('06',s06),('07',s07),('08',s08),('09',s09),('10',s10),('11',s11),('12',s12),('13',s13),('14',s14)]:
         run(s,fn)
     b.close()
+counts={k:sum(r['status']==k for r in results) for k in ['PASS','FAIL','BLOCKED','PARTIAL','DEFERRED','OUT OF SCOPE']}
+print(json.dumps(counts))
+# A failed or blocked step fails the run, so a regression cannot pass unnoticed (audit K6).
+raise SystemExit(1 if counts['FAIL'] or counts['BLOCKED'] else 0)

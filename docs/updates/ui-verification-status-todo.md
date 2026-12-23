@@ -13,7 +13,7 @@ See [verification report](ui-verification-report.md) for details, scope limits a
 
 ## TODO
 
-Updated 2026-12-22, after the UI audit fixes ([Group B fixes](ui-audit-group-b-fixes.md)).
+Updated 2026-12-23, after the claims audit fixes ([final verification](ui-final-verification.md)).
 
 - [x] Agree the shared UI source baseline with the team. The fixes start from ui `develop` at e49fad7.
 - [ ] Clarify re-authentication (F03). This is U13 in Group C of the UI audit. The forward-only progress rule (S01) is applied, following UI audit U15.
@@ -24,7 +24,9 @@ Updated 2026-12-22, after the UI audit fixes ([Group B fixes](ui-audit-group-b-f
 - [ ] Implement the agreed simulated re-authentication flow (F03).
 - [x] Correct first draft revision build and retain independent Run revision histories during navigation (S03, S04; UI audit U41).
 - [x] Retest each corrected issue and run typecheck/build/smoke. See the testing section of the Group B fixes.
-- [x] Re-evaluate the original 67 entries together; 60 to 61 pass (one step depends on timing), 6 scope entries including deferred U13. See [final verification](ui-final-verification.md).
+- [x] Re-evaluate the original 67 entries together; 61 pass, 0 fail, 6 scope entries including deferred U13. See [final verification](ui-final-verification.md).
+- [x] Fix K1 to K8 and the "seen in passing" items of the [claims audit](../audit/audit-log-20261223T042702.md).
+- [x] Put the 69 click-through checks in the repo (`src/ui/scripts/click-audit.py`).
 - [ ] Separate human review and final retest after pulling the latest develop.
 - [ ] Group A decisions (U8, U9, U20, U27) and Group C items of the UI audit.
 - [ ] Verify the changes on develop after merging. Do not push directly to master.

@@ -51,8 +51,9 @@ screens behave. The API is the authority for all of them.
 
 The forum is a separate service ([docs/forum/ui.md](https://github.com/coe-dsai-tilp/commons/blob/develop/docs/forum/ui.md) in the commons repo).
 This app only links to it, at `FORUM` in `src/lib/stub/data.ts` _(assumed)_:
-`/runs/{run}/discussions`, `/report-problem?run={run}&item={item}` and
-`/grievances/new`.
+`/runs/{run}/discussions`, `/report-problem?run={run}&item={item}`,
+`/grievances/new`, `/queue` (the work queue, for forum moderators) and
+`/threads/{ref}` (the staff note thread a rejection notice links to).
 
 ## Fields not yet in api.json
 

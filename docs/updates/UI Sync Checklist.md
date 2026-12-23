@@ -24,7 +24,7 @@ Still a grey-box prototype. No styling was added.
 | /staff/runs/[id] | Status buttons for all actions, greyed out. Approve always gave scheduled. No date history. Reject gave no notice | Status and the open actions first, with plain labels. Approve and restore give the status the dates imply. Date change moves the status, also backward, and is listed in Date history. Reject needs a reason, notifies the authors and shows the reason. Take down allowed from submitted too | api.md 5.4, Run states, PATCH rules; section 3, Rejection |
 | /staff/runs/[id]/revisions | No failed jobs | A prototype switch makes a build fail: rolled back, job.fail audited, incident notice, shown in Jobs | api.md section 3, Failed Jobs |
 | /staff/courses | Only for course.create (authors could not see it) | Open to course.update. Shows Courses with no current run. Create stays with course.create | api.md 5.3, decided 2026-12-17 |
-| /staff/roles, /admin/audit | Legal names from the lookup | Display names for all. Legal name added only with user.read | api.md 5.1, POST /users/lookup |
+| /staff/roles, /admin/audit | Legal names from the lookup | Display names in the grants table and the audit log. Legal name added only with user.read. The email search returns the legal name to a role.grant holder, as POST /users/search does (corrected 2026-12-23, claims audit K5) | api.md 5.1, POST /users/lookup, POST /users/search |
 | /admin/users | Legal name and status | Display name, guardian for minors, note on stopping an erasure | api.md 5.1; sop-erasure-cancel.md |
 | /admin/settings | No erasure_grace_period | Added, P7D | data-model.md |
 | Suspended User | Not modelled | New persona suspended. No permissions, but sees notices and the grievance link | api-internal.md, decided 2026-12-17 |
@@ -60,3 +60,16 @@ All 17 Group B findings of the UI audit (==archive/docs/ui-audit-log.md==) and U
 ## Final merged UI verification
 
 All Group B findings and U45 are fixed and tested; see [final verification and scope limits](ui-final-verification.md).
+
+## Iteration 4 (2026-12-23): claims audit fixes
+
+K1 to K8 of the claims audit (==docs/audit/audit-log-20261223T042702.md==) are fixed, with its four "seen in passing" items. The /staff/roles row above is corrected (K5). Details are in [final verification and scope limits](ui-final-verification.md).
+
+**Checks**
+
+- ==npm run check==: 0 errors, 0 warnings.
+- ==npm run build==: passes.
+- ==npm run smoke==: 60 of 60.
+- ==scripts/learning-audit.py==: 47 of 47. ==scripts/learning-smoke-replay.py==: 60 of 60.
+- ==scripts/combined-admin-audit.py==: 65 of 65. ==scripts/click-audit.py==: 69 of 69.
+- ==scripts/scenario-regression.py==: 61 pass, 0 fail, 6 scope entries.
