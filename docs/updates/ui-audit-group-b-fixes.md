@@ -86,7 +86,9 @@ mark the unfinished items done.
 
 **U18. Dates and capacity.** A run date that is filled in must be ISO 8601
 with an offset, such as `2027-01-05T09:00:00+05:30`; otherwise that field gets
-a 422. A date may be left empty, for example "ends at" for a self-paced run.
+a 422. The day must also exist in its month, so `2027-02-30` is refused
+(added 2026-12-23, claims audit K3). A date may be left empty, for example
+"ends at" for a self-paced run.
 Enrolment must close after it opens, and a run must end after it starts.
 Capacity must be a whole number, or empty for no limit. The item schedule
 boxes have no offset of their own, so +05:30 (IST) is added when the times are
@@ -266,6 +268,7 @@ Added:
 - `src/ui/scripts/combined-admin-audit.py`: 48 browser checks for the admin, privacy, accessibility, roles and revisions fixes, and the further fixes below
 - `src/ui/scripts/scenario-regression.py`: the 67-entry scenario matrix of the verification report, adapted to the corrected screens
 - `docs/updates/ui-audit-group-b-fixes.md`: this file
+- `src/ui/scripts/click-audit.py` (added 2026-12-23): the 69 click-through checks described under Testing
 - `docs/updates/ui-final-verification.md`: the further fixes after integration and their results
 
 Docs updated to match, with the old records kept as written:
@@ -280,8 +283,10 @@ Removed (now unused): `src/ui/src/routes/me/privacy/stub.ts`,
 
 ## Testing
 
-All checks below were run on the combined code, including the further fixes
-at the end of this file, on a copy of ui `develop` with these files applied.
+All checks below were run on 2026-12-22 on the combined code, including the
+further fixes at the end of this file, on a copy of ui `develop` with these
+files applied. Results after the claims audit fixes of 2026-12-23 are in
+[ui-final-verification.md](ui-final-verification.md).
 
 | Check | Result |
 |---|---|
@@ -291,7 +296,7 @@ at the end of this file, on a copy of ui `develop` with these files applied.
 | `scripts/learning-smoke-replay.py` (the same 59 checks in Playwright) | 59 of 59, no page errors |
 | `scripts/learning-audit.py` (U1 to U4, U15, U38 to U40) | 47 of 47, no page errors |
 | `scripts/combined-admin-audit.py` | 48 of 48, no page errors |
-| Click-through tests for U5, U10, U12, U14, U16, U18, U19, U22, U41 | 69 of 69, no browser console errors |
+| Click-through tests for U5, U10, U12, U14, U16, U18, U19, U22, U41 (in the repo since 2026-12-23 as `scripts/click-audit.py`) | 69 of 69, no browser console errors |
 | Every page as every persona (42 pages, 12 personas, 504 loads) | No page errors, console errors, or "NaN" or "undefined" on screen |
 
 `smoke.js` has 59 checks: the 41 original checks and 18 new behaviour checks.
@@ -313,7 +318,7 @@ counts. Its 47 checks covered:
 - **U39:** a visitor gets only "Sign in to enrol", which returns to the enrol page; an enrolled learner is not offered "Enrol" again.
 - **U40:** a `run_auditor` item is closed before its start and open after it; the schedule history is recorded, stays after leaving the page, and does not show on another Run; reactivation keeps the Enrolment and its progress and audits the current `joined_rev`.
 
-The 69 click-through tests covered:
+The 69 click-through tests (`scripts/click-audit.py`) covered:
 
 - **U5:** the box shows for a platform admin and not for an org admin; a reason is required; the name changes; the audit has the old and new names; the user gets the account Notice.
 - **U10:** the withdraw and erasure messages make no false claims.
@@ -334,11 +339,12 @@ it writes `schema.ts` unchanged.
 From `src/ui`: `npm ci`, `npm run check`, `npm run build`, then `npm run smoke`.
 For the Python scripts, install Playwright (`pip install playwright`),
 start `npm run preview -- --host 127.0.0.1 --port 4399`, and in another
-terminal set `UI_BASE=http://127.0.0.1:4399` and `CHROMIUM` to a Chromium
-executable, then run `python scripts/learning-audit.py`,
-`python scripts/learning-smoke-replay.py` and
-`python scripts/combined-admin-audit.py`. [ui-final-verification.md](ui-final-verification.md)
-also covers `scenario-regression.py`.
+terminal set `UI_BASE=http://127.0.0.1:4399` (and `CHROMIUM` if you want a
+particular browser), then run `python scripts/learning-audit.py`,
+`python scripts/learning-smoke-replay.py`,
+`python scripts/combined-admin-audit.py` and `python scripts/click-audit.py`.
+[ui-final-verification.md](ui-final-verification.md) also covers
+`scenario-regression.py`.
 
 These tests use the prototype's stub data only. No real API, sign-in, email
 or database was tested.
@@ -350,4 +356,7 @@ removes a completed or certified Enrolment (U19). An admin learner grant is
 refused on a draft, submitted or suspended Run, or one with no current revision
 (U19, U2). The staff Run and revisions pages give a plain 404 for a Run the
 viewer may not see (U4). Details and results are in
+[ui-final-verification.md](ui-final-verification.md).
+
+The fixes from the claims audit of 2026-12-23 (K1 to K8) are listed in
 [ui-final-verification.md](ui-final-verification.md).

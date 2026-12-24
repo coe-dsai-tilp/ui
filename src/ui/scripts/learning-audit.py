@@ -1,8 +1,9 @@
 """Browser regression for U1,U2,U3,U4,U15,U38,U39,U40, against a running UI preview.
-Requires Python Playwright and a Chromium binary. Set UI_BASE and CHROMIUM.
+Requires Python Playwright. Set UI_BASE. CHROMIUM may name a browser; otherwise chromium on
+the path is used, or Playwright's own Chromium.
 The fixture clock is the prototype's fixed clock. All actions use dummy personas.
 """
-import json, os, traceback
+import json, os, traceback, shutil
 from playwright.sync_api import sync_playwright
 
 BASE=os.environ.get('UI_BASE','http://127.0.0.1:4399')
@@ -119,7 +120,7 @@ def auto_complete():
     nav('/me/enrolments/enr-1')
     check('U15','all items automatically complete enrolment','Status completed' in main() and '4 of 4 items done' in main() and button('Mark complete').count()==0,main()[:220])
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/tmp/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
     page=b.new_page(); page.set_default_timeout(5000); page.on('pageerror',lambda e: errors.append(str(e)))
     for name, fn in [('U2/U4',hidden_routes),('U3',lifecycle),('U1',suspension),('U15',progress),('U38',user_suspend),('U39',visitor),('U40',schedule),('U15',auto_complete)]:
 

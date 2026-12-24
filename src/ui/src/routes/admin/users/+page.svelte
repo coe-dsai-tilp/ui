@@ -24,8 +24,10 @@
   // POST /users/{id}/identity-correction. Needs user.correct_identity and its own reason (api.md 5.1, audit U5).
   function correct() {
     errors = { ...(name.trim() ? {} : { name: 'Enter the new legal name.' }), ...(why.trim() ? {} : { why: 'A reason is required.' }) };
+    const ok = !errors.name && !errors.why;
     correctIdentity(user, name, why);
-    why = name = '';
+    // Clear the boxes only after a correction is made, so a missing reason keeps the typed name.
+    if (ok) why = name = '';
   }
 </script>
 

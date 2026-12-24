@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Page from '#lib/components/Page.svelte';
   import { me } from '#lib/stub/db.svelte.ts';
   let { children } = $props();
 </script>
@@ -6,5 +7,6 @@
 {#if me()}
   {@render children()}
 {:else}
-  <p class="border border-gray-400 p-3">401 unauthenticated. <a class="underline" href="/signin">Sign in</a></p>
+  <!-- A heading, like every other page, so the refusal is announced and listed (audit, seen in passing). -->
+  <Page title="401 unauthenticated"><p><a class="underline" href="/signin">Sign in</a> to see your account pages.</p></Page>
 {/if}

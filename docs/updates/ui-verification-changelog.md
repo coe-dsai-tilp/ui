@@ -1,5 +1,18 @@
 # UI verification changelog
 
+## 2026-12-23: remaining fixes from the claims audit
+
+- Fixed K3 to K8 of [the claims audit](../audit/audit-log-20261223T042702.md) and its four "seen in passing" items. Impossible dates are refused (K3). Completed and certified learners get the paused and restored notices (K4). The email search on the roles screen is audited as `user.read`, and the sync checklist line on legal names is corrected (K5). The scenario 12 notice step waits for the page and needs one new notice, and the scenario script exits with 1 on a failure (K6, K7). The `src/ui` README lists all five forum links (K8). See [final verification](ui-final-verification.md).
+- Added `src/ui/scripts/click-audit.py`, the 69 click-through checks that were reported on 2026-12-22 but were not in the repo. F02, S03 and S04 now point to it.
+- Also fixed: the browser asked for a missing `/favicon.ico` (a 404 in the console), and the docstring of `combined-admin-audit.py` named the wrong findings.
+- Check and build pass. Smoke 60/60, learning audit 47/47, smoke replay 60/60, admin audit 65/65, click audit 69/69, scenario suite 61 pass, 0 fail, 6 scope entries.
+- Corrections to earlier entries: the 2026-12-19 prototype push was committed on 2026-12-20 (`c037d7b`). The 2026-12-20 counts (54 passed, 8 failed) and the native smoke timeout come from a test harness and an environment that are not in this repo, so they cannot be rerun from it. The same 67 entries are now covered by `scenario-regression.py`.
+
+## 2026-12-23: fixes from the claims audit
+
+- Fixed K1 and K2 of [the claims audit](../audit/audit-log-20261223T042702.md). An admin `learner` grant now needs an active, on-boarded user _(assumed reading of api.md flow 4)_. A schedule save now needs a current revision.
+- Check and build pass. Smoke 60/60, learning audit 47/47, smoke replay 60/60, admin audit 52/52. The scenario suite gives 60 passes, 6 scope entries and the one known failure (K6).
+
 ## 2026-12-22 — follow-up fixes
 
 - Corrected oversized capacity validation (U18), revocation of completed learner grants and draft admin enrolment (U19/U2), and restricted staff route title visibility (U4).

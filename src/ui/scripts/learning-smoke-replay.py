@@ -1,7 +1,8 @@
 """Replay the repository's existing smoke expectations with Playwright.
-Run against built preview at UI_BASE; use CHROMIUM for a local executable.
+Run against a built preview at UI_BASE. CHROMIUM may name a browser; otherwise chromium on
+the path is used, or Playwright's own Chromium.
 """
-import ast, json, os, re
+import ast, json, os, re, shutil
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 base=os.environ.get('UI_BASE','http://127.0.0.1:4399')
@@ -11,7 +12,7 @@ block=re.search(r'const routes = (\[.*?\n\]);',source,re.S).group(1)
 routes=ast.literal_eval('\n'.join(line for line in block.splitlines() if not line.strip().startswith('//')))
 results=[]; errors=[]
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/tmp/chromium'),args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium') or None,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
     page=b.new_page(); page.on('pageerror',lambda e: errors.append(str(e)))
     for path,persona,expected,*mode in routes:
         absent=mode==['absent']

@@ -6,7 +6,7 @@
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
   import Guard from '#lib/components/Guard.svelte';
-  import { can, db, endGrant, grantRole, names, say } from '#lib/stub/db.svelte.ts';
+  import { audit, can, db, endGrant, grantRole, names, say } from '#lib/stub/db.svelte.ts';
 
   const grants = $derived(db.grants);
   const who = $derived(names(grants.map((g) => g.user.id)));
@@ -38,6 +38,8 @@
     if (errors.email) return say(`422 validation: ${errors.email}`);
     const u = Object.values(db.users).find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
     found = u && { id: u.id, name: u.legal_name };
+    // The search is audited as user.read (api.md 5.1, audit K5).
+    audit('user.read', u ? u.id : null, { endpoint: 'POST /users/search', found: !!u });
     if (!u) errors = { email: 'No user has that email.' };
     say(u ? `Found ${u.legal_name}.` : '404 no user has that email.');
   }

@@ -34,7 +34,16 @@ export const db = $state({
 // Compare times as instants, not as text (api.md section 1: every time carries an offset).
 export const time = (s: string) => new Date(s).getTime();
 // An ISO 8601 date and time with an offset. Input without one is a 422 (api.md section 1).
-export const withOffset = (s: string) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?([+-]\d{2}:\d{2}|Z)$/.test(s) && !Number.isNaN(time(s));
+// An ISO 8601 date and time with an offset (api.md section 1). The day must exist in its month
+// and the time must be in range, because Date rolls 2027-02-30 over to 2 March (audit K3).
+export function withOffset(s: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:([+-])(\d{2}):(\d{2})|Z)$/.exec(s);
+  if (!m) return false;
+  const [y, mo, day, h, mi, sec = '0', , oh = '0', om = '0'] = m.slice(1) as string[];
+  const days = new Date(Date.UTC(+y, +mo, 0)).getUTCDate();
+  // Offsets run from -14:00 to +14:00, so +14:59 or -14:30 is refused.
+  return +mo >= 1 && +mo <= 12 && +day >= 1 && +day <= days && +h <= 23 && +mi <= 59 && +sec <= 59 && +om <= 59 && +oh * 60 + +om <= 14 * 60 && !Number.isNaN(time(s));
+}
 
 export const say = (m: string) => (ui.message = m);
 export const me = (): UserNext | undefined => db.users[ui.persona];
@@ -255,7 +264,8 @@ export const actions = Object.keys(moves);
 export const allowed = (run: Run, a: string) => moves[a][0].includes(run.status) && can(moves[a][1]);
 // Stub: the author personas hold author on every Run.
 const authorsOf = (_run: Run) => ['author', 'moderator'];
-const learnersOf = (run: Run) => db.enrolments.filter((e) => e.run.id === run.id && e.status === 'enrolled').map((e) => e.user.id);
+// Every learner who still holds the learner grant: enrolled, completed or certified (scenario 12 step 6, audit K4).
+const learnersOf = (run: Run) => db.enrolments.filter((e) => e.run.id === run.id && liveEnrolment(e)).map((e) => e.user.id);
 
 export function act(run: Run, a: string, reason = '') {
   if (!allowed(run, a)) return say('409 invalid-transition.');
@@ -338,6 +348,10 @@ export function grantRole(userId: string, role: string, scope: string) {
   if (role === 'learner') {
     const run = db.runs.find((r) => scope === `run ${r.short}`);
     if (!run) return say('422 validation: learner is granted at Run scope only.');
+    // The admin path skips only the window and capacity. The User checks of flow 4 step 1 still hold (assumed).
+    const target = db.users[userId];
+    if (target?.status !== 'active') return say('403 user-suspended: the user is not active.');
+    if (!target.onboarding.finished) return say('403 onboarding-required: the user has not finished on-boarding.');
     if (hidden(run) || !run.current_rev) return say('409 enrolment-closed. The Run must be published.');
     const old = db.enrolments.find((e) => e.user.id === userId && e.run.id === run.id);
     // An active Enrolment gives 409; a withdrawn or removed one is reactivated (api.md flow 4).

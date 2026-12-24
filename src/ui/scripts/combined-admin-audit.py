@@ -1,8 +1,10 @@
-"""Browser regression for U1,U2,U3,U4,U15,U38,U39,U40, against a running UI preview.
-Requires Python Playwright and a Chromium binary. Set UI_BASE and CHROMIUM.
+"""Browser regression for U4, U5, U10, U12, U14, U16, U18, U19, U22 and U41, and for
+K1 to K5 and two page fixes from the claims audit, against a running UI preview.
+Requires Python Playwright. Set UI_BASE. CHROMIUM may name a browser; otherwise chromium on
+the path is used, or Playwright's own Chromium.
 The fixture clock is the prototype's fixed clock. All actions use dummy personas.
 """
-import json, os, traceback
+import json, os, traceback, shutil
 from playwright.sync_api import sync_playwright
 
 BASE=os.environ.get('UI_BASE','http://127.0.0.1:4399')
@@ -48,6 +50,8 @@ def identity():
     check('U5','org admin cannot correct identity',button('Correct').count()==0)
     role('platform_admin'); click('Correct')
     check('U5/U22','correction errors linked to fields',invalid('New legal name') and invalid('Reason for the correction'))
+    field('New legal name','Asha Revised'); click('Correct')
+    check('U5','missing reason keeps the typed name',page.get_by_label('New legal name',exact=True).input_value()=='Asha Revised' and invalid('Reason for the correction'))
     field('New legal name','Asha Revised'); field('Reason for the correction','Verified test correction'); click('Correct')
     check('U5','identity changed and errors cleared','Asha Revised' in main() and not invalid('New legal name'))
     check('U5','audit has old/new and reason',any('Asha Revised' in r and 'Asha Verma' in r and 'Verified test correction' in r for r in audit_rows('user.identity_correct')))
@@ -95,6 +99,18 @@ def dates():
     check('U18','invalid run order refused',invalid('ends at'))
     field('ends at','2027-02-10T09:00:00+05:30'); click('Save')
     check('U18','valid save clears errors','200 saved' in main() and not invalid('ends at'))
+    field('starts at','2027-02-30T09:00:00+05:30'); click('Save')
+    check('K3','a day that does not exist is refused',invalid('starts at') and '200 saved' not in main(),main()[:180])
+    field('starts at','2027-01-05T25:00:00+05:30'); click('Save')
+    check('K3','an hour out of range is refused',invalid('starts at'))
+    field('starts at','2028-02-29T09:00:00+05:30'); field('ends at','2028-03-31T18:00:00+05:30'); click('Save')
+    check('K3','29 February in a leap year is accepted','200 saved' in main() and not invalid('starts at'),main()[:180])
+    field('starts at','2028-02-29T09:00:00+14:59'); click('Save')
+    check('K3','an offset beyond +14:00 is refused',invalid('starts at'))
+    field('starts at','2028-02-29T09:00:00-14:30'); click('Save')
+    check('K3','an offset beyond -14:00 is refused',invalid('starts at'))
+    field('starts at','2028-02-29T09:00:00+14:00'); click('Save')
+    check('K3','an offset of +14:00 is accepted','200 saved' in main() and not invalid('starts at'),main()[:180])
     nav('/staff/runs/run-t2/revisions'); field('Revision note (what changed and why)','Bad schedule')
     field('Start of Telling the story','2027-02-02T09:00'); field('End of Telling the story','2027-02-01T09:00'); click('Save schedule')
     check('U18/U22','invalid schedule tied to end field',invalid('End of Telling the story'))
@@ -104,7 +120,11 @@ def grants():
     check('U19','only run scopes offered',all(x.startswith('run ') for x in page.locator('label').filter(has=page.get_by_text('Scope',exact=True)).locator('option').all_inner_texts()))
     field("User's exact email",'MINOR@students.example.ac.in'); click('Find'); select('Scope','run a3f-0b5'); click('Grant')
     check('U19/U2','admin grant cannot enrol in a draft','409 enrolment-closed' in main())
-    select('Scope','run a3f-0b3'); click('Grant')
+    select('Scope','run a3f-0b3')
+    for email,code in [('newuser','403 onboarding-required'),('suspended','403 user-suspended')]:
+        field("User's exact email",email+'@students.example.ac.in'); click('Find'); click('Grant')
+        check('K1','admin grant refused for '+email,code in main() and row('run a3f-0b3').filter(has_text='learner').count()==0)
+    field("User's exact email",'minor@students.example.ac.in'); click('Find'); click('Grant')
     check('U19','admin learner grant created','201 granted' in main())
     click('Grant'); check('U19','duplicate refused','409 already-enrolled' in main())
     role('minor'); nav('/runs/run-t2/items/a3f-0b3-02')
@@ -119,6 +139,24 @@ def grants():
     check('U19/U40','removed learner keeps same progress','1 of 4 done' in row('T2: Jan 2027 batch').inner_text())
     role('org_admin'); nav('/staff/roles'); select('Role','learner'); select('Scope','run a3f-0b3'); field("User's exact email",'minor@students.example.ac.in'); click('Find'); click('Grant')
     role('minor'); nav('/me'); check('U19/U40','admin reactivation retains same enrolment',row('T2: Jan 2027 batch').get_by_role('link',name='T2: Jan 2027 batch').get_attribute('href')==link)
+def search_audit():
+    open_('/staff/roles','moderator')
+    field("User's exact email",'learner@students.example.ac.in'); click('Find')
+    check('K5','search by email works for a role.grant holder','Found' in main(),main()[:160])
+    check('K5','email search is audited as user.read',any('POST /users/search' in r for r in audit_rows('user.read')))
+def paused_notice():
+    # A completed learner still holds the learner grant, so a takedown must notify them (scenario 12 step 6).
+    open_('/me/enrolments/enr-1','learner')
+    click('Mark complete'); check('K4','enrolment completed first','Status completed' in main(),main()[:160])
+    nav('/me/notices'); before=page.locator('main p',has_text='"T3: self-paced" was paused').count()
+    role('org_admin'); nav('/staff/runs/run-t3')
+    field('Reason (needed to send back, take down or restore)','Claims audit K4 takedown'); click('Take down')
+    role('learner'); nav('/me/notices'); after=page.locator('main p',has_text='"T3: self-paced" was paused').count()
+    check('K4','completed learner gets one new paused notice',after==before+1,f'before {before}, after {after}')
+def signed_out():
+    for route in ['/me','/me/privacy']:
+        open_(route,'visitor')
+        check('Page fix',route+' 401 refusal has a heading',page.locator('main h1').inner_text().strip()=='401 unauthenticated')
 def completed_removal():
     open_('/staff/roles','org_admin')
     # The seeded T1 enrolment is completed; ending its learner grant must still remove it.
@@ -128,11 +166,13 @@ def completed_removal():
     check('U19','completed learner is removed when grant ends','T1: 2025 batch' in page.get_by_role('table',name='Withdrawn enrolments').inner_text() if page.get_by_role('table',name='Withdrawn enrolments').count() else False,main())
 def revisions():
     open_('/staff/runs/run-t4/revisions','author')
+    check('K2','draft with no revision offers no schedule save',button('Save schedule').count()==0 and 'No revisions yet' in main())
     click('Upload and build'); check('U22/U41','revision note required',invalid('Revision note (what changed and why)'))
     field('Revision note (what changed and why)','First draft revision'); click('Upload and build')
     check('U41','draft starts at revision 1',row('First draft revision').inner_text().strip().startswith('1'))
     field('Revision note (what changed and why)','Second draft revision'); click('Upload and build')
     check('U41','next revision 2',row('Second draft revision').inner_text().strip().startswith('2'))
+    check('K2','schedule save offered once a revision exists',button('Save schedule').count()==1)
     nav('/staff/runs/run-t2/revisions')
     check('U41','another run isolated','First draft revision' not in main())
     nav('/staff/runs/run-t4/revisions'); check('U41','history retained','First draft revision' in main() and 'Second draft revision' in main())
@@ -147,9 +187,9 @@ def previews():
     open_('/runs/run-t3/items/a3f-0b4-01','learner')
     check('U22','video name matches visible text',button('Play or pause').count()==1)
 with sync_playwright() as p:
-    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM','/tmp/chromium'),headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
+    b=p.chromium.launch(executable_path=os.environ.get('CHROMIUM') or shutil.which('chromium') or None,headless=True,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--single-process','--no-zygote'])
     page=b.new_page(); page.set_default_timeout(5000); page.on('pageerror',lambda e: errors.append(str(e)))
-    for name,fn in [('U5',identity),('U10/U14',privacy),('U14',onboarding),('U12/U16',incidents_forum),('U18',dates),('U19',grants),('U19',completed_removal),('U41',revisions),('U22',previews),('U4',hidden_staff)]:
+    for name,fn in [('U5',identity),('U10/U14',privacy),('U14',onboarding),('U12/U16',incidents_forum),('U18',dates),('U19',grants),('U19',completed_removal),('U41',revisions),('U22',previews),('U4',hidden_staff),('K5',search_audit),('K4',paused_notice),('401',signed_out)]:
         case(name,fn)
     b.close()
 print(json.dumps({'checks':results,'page_errors':errors},indent=2))

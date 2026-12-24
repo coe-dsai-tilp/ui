@@ -14,7 +14,7 @@ report. All 17 Group B findings and U45 are now fixed. See
 | Finding | UI audit | Status | Checked by |
 |---|---|---|---|
 | F01: dashboard progress stale | U15 | Fixed | `learning-audit.py`: the dashboard, summary and detail show the same count |
-| F02: consent withdrawal lost on navigation | U14 | Fixed | Click-through test: the withdrawal is still listed after leaving the page |
+| F02: consent withdrawal lost on navigation | U14 | Fixed | `click-audit.py`: the withdrawal is still listed after leaving the page |
 | F03: no simulated re-authentication | U13 (Group C) | **Open** | Not fixed. The privacy page now says the prototype does not show the sign-in step yet (U10) |
 | F04: direct enrolment in a draft | U2 | Fixed | `learning-audit.py`: the T4 Run, enrol and item pages give a plain 404 |
 | F05: suspended Run readable and markable | U1 | Fixed | `learning-audit.py`: items and progress are blocked; restoring keeps progress |
@@ -23,15 +23,15 @@ report. All 17 Group B findings and U45 are now fixed. See
 | F08: withdrawal does not end the grant | U3 | Fixed | `learning-audit.py`: the grant is ended; after re-enrolling there is exactly one active grant |
 | S01: progress can move backwards | U15 | Fixed | `learning-audit.py`: done does not go back to in progress |
 | S02: progress shared between learners | U15 | Fixed | `learning-audit.py`: a second learner starts at not_started; the first keeps done |
-| S03: Internal Error on a draft's first build | U41 | Fixed | Click-through test: a draft's first build is revision 1, then 2 |
-| S04: revision history lost on navigation | U41 | Fixed | Click-through test: the history stays after leaving the page |
+| S03: Internal Error on a draft's first build | U41 | Fixed | `click-audit.py`: a draft's first build is revision 1, then 2 |
+| S04: revision history lost on navigation | U41 | Fixed | `click-audit.py`: the history stays after leaving the page |
 
 Section 7 below says automatic completion was not verified. It is now:
 `learning-audit.py` opens the last T3 item through the schedule and checks that
 finishing every item completes the Enrolment.
 
-Follow-up fixes and a rerun of the 67-entry scenario matrix (60 to 61 pass, 6
-scope entries; U13 is deferred) are in
+Follow-up fixes and a rerun of the 67-entry scenario matrix (61 pass, 0 fail,
+6 scope entries; U13 is deferred) are in
 [ui-final-verification.md](ui-final-verification.md).
 
 Still pending:
