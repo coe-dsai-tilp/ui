@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
   // POST /runs/{run}/enrolments, no body (api.md 5.7, flow 4). The API checks
   // the window, capacity, on-boarding and any active enrolment, and answers
   // with a problem when one fails; the problem's text is shown as it comes.
@@ -7,8 +10,8 @@
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
-  import { ApiError, get, message, post } from '#lib/api/client.ts';
-  import { onboarded, session } from '#lib/api/session.svelte.ts';
+  import { ApiError, authSnapshot, currentAuth, get, latestRead, message, post } from '#lib/api/client.ts';
+  import { activeUser, onboarded, session } from '#lib/api/session.svelte.ts';
   import { say } from '#lib/stub/db.svelte.ts';
   import type { Enrolment, Run } from '#lib/api/schema.ts';
 
@@ -19,27 +22,38 @@
   let missing = $state(false);
   let busy = $state(false);
 
+  const reads = latestRead();
   $effect(() => {
+    session.me?.id;
+    const current = reads.start();
     loading = true;
     error = '';
     missing = false;
     get<Run>(`/runs/${encodeURIComponent(id)}`)
-      .then((r) => (run = r))
+      .then((r) => { if (current()) run = r; })
       .catch((e) => {
+        if (!current()) return;
         if (e instanceof ApiError && e.status === 404) missing = true;
         else error = message(e);
       })
-      .finally(() => (loading = false));
+      .finally(() => { if (current()) loading = false; });
+    return () => reads.invalidate();
   });
 
   async function accept() {
-    if (!run || busy) return;
+    if (!run || busy || !activeUser() || !onboarded()) return;
+    const auth = authSnapshot();
+    const target = run.id;
+    const route = id;
+    const stillHere = () => mounted && currentAuth(auth) && id === route && run?.id === target;
     busy = true;
     try {
       const e = await post<Enrolment>(`/runs/${encodeURIComponent(run.id)}/enrolments`);
+      if (!stillHere()) return;
       say(`Enrolled in ${run.name}.`);
       await goto(`/me/enrolments/${e.id}`);
     } catch (e) {
+      if (!stillHere()) return;
       const enrolment = e instanceof ApiError ? (e.problem.enrolment as { id?: string } | undefined) : undefined;
       say(message(e));
       if (enrolment?.id) await goto(`/me/enrolments/${enrolment.id}`);
@@ -59,6 +73,8 @@
   <Page title="Enrol: {run.name}" scenarios="01, 03, 13">
     {#if !session.me}
       <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+    {:else if !activeUser()}
+      <p>Learning is unavailable for this account.</p>
     {:else if !onboarded()}
       <p>Finish on-boarding before you enrol. <a class="underline" href="/onboarding?next=/runs/{run.id}/enrol">Complete on-boarding</a></p>
     {:else}

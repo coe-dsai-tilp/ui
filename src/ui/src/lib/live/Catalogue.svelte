@@ -3,7 +3,8 @@
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Input from '#lib/components/Input.svelte';
-  import { all, message } from '#lib/api/client.ts';
+  import { all, message, latestRead } from '#lib/api/client.ts';
+  import { session } from '#lib/api/session.svelte.ts';
   import type { Course } from '#lib/api/schema.ts';
 
   let courses: Course[] = $state([]);
@@ -12,11 +13,17 @@
   let q = $state('');
   const found = $derived(courses.filter((c) => `${c.title} ${c.summary}`.toLowerCase().includes(q.toLowerCase())));
 
+  const reads = latestRead();
   $effect(() => {
+    session.me?.id;
+    const current = reads.start();
+    loading = true;
+    error = '';
     all<Course>('/courses')
-      .then((list) => (courses = list))
-      .catch((e) => (error = message(e)))
-      .finally(() => (loading = false));
+      .then((list) => { if (current()) courses = list; })
+      .catch((e) => { if (current()) error = message(e); })
+      .finally(() => { if (current()) loading = false; });
+    return () => reads.invalidate();
   });
 </script>
 

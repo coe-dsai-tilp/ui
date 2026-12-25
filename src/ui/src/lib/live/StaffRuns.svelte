@@ -4,7 +4,7 @@
   import Box from '#lib/components/Box.svelte';
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { all, message } from '#lib/api/client.ts';
+  import { all, message, latestRead } from '#lib/api/client.ts';
   import { isStaff, session } from '#lib/api/session.svelte.ts';
   import type { RunSummary } from '#lib/api/schema.ts';
 
@@ -13,17 +13,21 @@
   let loading = $state(true);
   let error = $state('');
 
+  const reads = latestRead();
   $effect(() => {
+    const current = reads.start();
     const s = status;
-    if (!session.me) return;
+    if (!session.me || !isStaff()) return;
     loading = true;
     all<RunSummary>(s ? `/runs?status=${encodeURIComponent(s)}` : '/runs')
       .then((list) => {
+        if (!current()) return;
         runs = list;
         error = '';
       })
-      .catch((e) => (error = message(e)))
-      .finally(() => (loading = false));
+      .catch((e) => { if (current()) error = message(e); })
+      .finally(() => { if (current()) loading = false; });
+    return () => reads.invalidate();
   });
 </script>
 

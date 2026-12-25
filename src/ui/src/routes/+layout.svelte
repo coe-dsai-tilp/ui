@@ -116,5 +116,5 @@
 </main>
 <!-- docs/forum/ui.md: the grievance link sits in the footer and the account menu. -->
 <footer class="mt-8 border-t border-gray-500 p-3 text-sm">
-  <a class="underline" href={forum.grievance}>Complain to the Grievance Officer</a>
+  {#if live}<span>Grievance service is not connected in live mode.</span>{:else}<a class="underline" href={forum.grievance}>Complain to the Grievance Officer</a>{/if}
 </footer>

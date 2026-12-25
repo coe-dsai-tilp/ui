@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
   // POST /users/me/onboarding (api.md 5.1, flow 1). The consent rows name the
   // notices that GET /users/me offers; the API checks every field.
   import { goto } from '$app/navigation';
@@ -8,7 +11,7 @@
   import Button from '#lib/components/Button.svelte';
   import Check from '#lib/components/Check.svelte';
   import Input from '#lib/components/Input.svelte';
-  import { fieldErrors, message, post } from '#lib/api/client.ts';
+  import { authSnapshot, currentAuth, fieldErrors, message, post } from '#lib/api/client.ts';
   import { load, session } from '#lib/api/session.svelte.ts';
   import { say } from '#lib/stub/db.svelte.ts';
 
@@ -35,8 +38,14 @@
   const minor = $derived(age !== null && age < 18);
   const offered = $derived(notices.filter((n) => n.required || !minor));
 
+  function safeNotice(url: string) {
+    try { const u = new URL(url); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href : null; }
+    catch { return null; }
+  }
+
   async function finish() {
     if (busy) return;
+    const auth = authSnapshot();
     busy = true;
     errors = {};
     try {
@@ -46,11 +55,13 @@
         guardian_email: minor ? guardian.trim() || null : null,
         consents: offered.filter((n) => ticked[n.purpose]).map((n) => ({ purpose: n.purpose, action: 'grant', notice_version: n.notice_version, notice_sha256: n.notice_sha256 }))
       });
-      await load();
+      if (!mounted || !currentAuth(auth)) return;
+      if (!(await load()) || !mounted || !currentAuth(auth)) return;
       say('On-boarding finished.');
       const next = page.url.searchParams.get('next');
       await goto(next && /^\/(?![/\\])/.test(next) ? next : '/me');
     } catch (e) {
+      if (!mounted || !currentAuth(auth)) return;
       errors = fieldErrors(e);
       say(message(e));
     } finally {
@@ -73,7 +84,7 @@
     <Box title="Consent">
       {#each offered as n (n.purpose)}
         <Check label="{n.required ? 'Required' : 'Optional'}: I agree to {n.purpose.replaceAll('_', ' ')}, as described in the notice" bind:checked={ticked[n.purpose]} />
-        <p class="text-sm break-all">Notice: <a class="underline" href={n.notice_version}>{n.notice_version}</a></p>
+        <p class="text-sm break-all">Notice: {#if safeNotice(n.notice_version)}<a class="underline" href={safeNotice(n.notice_version)!}>{n.notice_version}</a>{:else}{n.notice_version}{/if}</p>
       {/each}
       {#if errors.consents}<p role="alert">{errors.consents}</p>{/if}
     </Box>

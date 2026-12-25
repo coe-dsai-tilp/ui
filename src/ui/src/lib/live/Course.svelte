@@ -2,7 +2,8 @@
   // GET /courses/{course} and GET /courses/{course}/runs, current and archive (api.md 5.3).
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
-  import { ApiError, all, get, message } from '#lib/api/client.ts';
+  import { ApiError, all, get, message, latestRead } from '#lib/api/client.ts';
+  import { session } from '#lib/api/session.svelte.ts';
   import type { Course, RunSummary } from '#lib/api/schema.ts';
 
   let { slug }: { slug: string } = $props();
@@ -13,7 +14,10 @@
   let error = $state('');
   let missing = $state(false);
 
+  const reads = latestRead();
   $effect(() => {
+    session.me?.id;
+    const valid = reads.start();
     const key = encodeURIComponent(slug);
     loading = true;
     error = '';
@@ -24,15 +28,18 @@
       all<RunSummary>(`/courses/${key}/runs?archive=true`)
     ])
       .then(([c, now, every]) => {
+        if (!valid()) return;
         course = c;
         current = now;
         archive = every.filter((r) => r.status === 'closed' || r.status === 'archived');
       })
       .catch((e) => {
+        if (!valid()) return;
         if (e instanceof ApiError && e.status === 404) missing = true;
         else error = message(e);
       })
-      .finally(() => (loading = false));
+      .finally(() => { if (valid()) loading = false; });
+    return () => reads.invalidate();
   });
 
   const groups = $derived([

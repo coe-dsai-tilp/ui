@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
   // GET /users/me/enrolments, /users/me/completed-courses and /users/me/withdrawals;
   // POST /enrolments/{id}/withdraw (api.md 5.7).
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { all, message, post } from '#lib/api/client.ts';
+  import { all, message, latestRead, authSnapshot, currentAuth, post } from '#lib/api/client.ts';
   import { activeUser, session } from '#lib/api/session.svelte.ts';
   import { say } from '#lib/stub/db.svelte.ts';
   import type { Enrolment } from '#lib/api/schema.ts';
@@ -15,37 +18,46 @@
   let error = $state('');
   let busy = $state('');
 
+  const reads = latestRead();
   async function refresh() {
+    const current = reads.start();
+    loading = true;
+    error = '';
     try {
       const lists = await Promise.all([
         all<Enrolment>('/users/me/enrolments'),
         all<Enrolment>('/users/me/completed-courses'),
         all<Enrolment>('/users/me/withdrawals')
       ]);
+      if (!current()) return;
       const byId = new Map<string, Enrolment>();
       for (const e of lists.flat()) byId.set(e.id, e);
       enrolments = [...byId.values()];
       error = '';
     } catch (e) {
+      if (!current()) return;
       error = message(e);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
   $effect(() => {
-    if (session.me) refresh();
+    if (session.me && activeUser()) refresh();
+    return () => reads.invalidate();
   });
 
   async function withdraw(e: Enrolment) {
-    if (busy) return;
+    if (busy || !activeUser()) return;
+    const auth = authSnapshot();
     busy = e.id;
     try {
       await post(`/enrolments/${e.id}/withdraw`);
+      if (!mounted || !currentAuth(auth)) return;
       say(`Withdrawn from ${e.run.name}.`);
       await refresh();
     } catch (err) {
-      say(message(err));
+      if (mounted && currentAuth(auth)) say(message(err));
     } finally {
       busy = '';
     }
@@ -88,7 +100,7 @@
                     <div class="flex gap-2">
                       <a class="underline" href="/runs/{e.run.id}">Open run</a>
                       {#if status(e) === 'enrolled' || status(e) === 'completed'}
-                        <Button onclick={() => withdraw(e)} disabled={busy === e.id}>Withdraw</Button>
+                        <Button onclick={() => withdraw(e)} disabled={!!busy}>Withdraw</Button>
                       {/if}
                     </div>
                   </td>

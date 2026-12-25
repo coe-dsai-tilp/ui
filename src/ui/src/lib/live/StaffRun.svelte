@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
   // GET /runs/{run} (with its ETag), PATCH /runs/{run} with If-Match, and the
   // state actions POST /runs/{run}/submit|approve|reject|archive|suspend|restore
   // (api.md 5.4). The API checks the permission and the status of each action;
@@ -8,8 +11,8 @@
   import Button from '#lib/components/Button.svelte';
   import Input from '#lib/components/Input.svelte';
   import Select from '#lib/components/Select.svelte';
-  import { ApiError, fieldErrors, message, request } from '#lib/api/client.ts';
-  import { may, session } from '#lib/api/session.svelte.ts';
+  import { ApiError, fieldErrors, message, latestRead, authSnapshot, currentAuth, request } from '#lib/api/client.ts';
+  import { isStaff, may, mayManage, session } from '#lib/api/session.svelte.ts';
   import { say, time, withOffset } from '#lib/stub/db.svelte.ts';
   import type { Run } from '#lib/api/schema.ts';
 
@@ -37,7 +40,7 @@
   };
   const need: Record<string, string> = { submit: 'run.submit', approve: 'run.approve', reject: 'run.reject', archive: 'run.write', suspend: 'run.takedown', restore: 'run.restore' };
   const needsReason = ['reject', 'suspend', 'restore'];
-  const open = $derived(run ? Object.keys(label).filter((a) => from[a].includes(run!.status) && may(need[a], run!.id)) : []);
+  const open = $derived(run ? Object.keys(label).filter((a) => from[a].includes(run!.status) && may(need[a], run!)) : []);
 
   function fill(r: Run) {
     form.name = r.name;
@@ -47,38 +50,53 @@
     form.access_audience = r.access_audience ?? 'all';
   }
 
+  const reads = latestRead();
   async function refresh() {
+    const current = reads.start();
+    loading = true;
+    error = '';
+    missing = false;
     try {
       const reply = await request<Run>('GET', `/runs/${encodeURIComponent(id)}`);
+      if (!current()) return;
       run = reply.data;
       etag = reply.etag;
       fill(reply.data);
       error = '';
       missing = false;
     } catch (e) {
+      if (!current()) return;
       if (e instanceof ApiError && e.status === 404) missing = true;
       else error = message(e);
     } finally {
-      loading = false;
+      if (current()) loading = false;
     }
   }
 
   $effect(() => {
     id;
-    if (session.me) refresh();
+    reason = '';
+    errors = {};
+    if (session.me && isStaff()) refresh();
+    return () => reads.invalidate();
   });
 
   async function act(a: string) {
-    if (!run || busy) return;
+    if (!run || busy || !open.includes(a)) return;
+    const auth = authSnapshot();
+    const route = id;
+    const stillHere = () => mounted && currentAuth(auth) && id === route;
     errors = needsReason.includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {};
     if (errors.reason) return say(`422 validation: ${errors.reason}`);
     busy = true;
     try {
       await request('POST', `/runs/${run.id}/${a}`, needsReason.includes(a) ? { body: { reason: reason.trim() } } : {});
+      if (!stillHere()) return;
       say(`${label[a]}: done.`);
       reason = '';
       await refresh();
     } catch (e) {
+      if (!stillHere()) return;
       errors = fieldErrors(e);
       say(message(e));
     } finally {
@@ -88,7 +106,11 @@
 
   // Only the fields that changed are sent (merge patch).
   async function save() {
-    if (!run || busy) return;
+    if (!run || busy || !may('run.write', run)) return;
+    if (!etag) return say('Cannot save without a current ETag. Reload the run first.');
+    const auth = authSnapshot();
+    const route = id;
+    const stillHere = () => mounted && currentAuth(auth) && id === route;
     const e: Record<string, string> = {};
     if (!form.name.trim()) e.name = 'A name is required.';
     for (const k of dates) if (form[k] && !withOffset(form[k])) e[k] = 'Give a date and time with its offset, like 2027-01-05T09:00:00+05:30.';
@@ -113,10 +135,12 @@
     busy = true;
     try {
       const before = run.status;
-      const reply = await request<Run>('PATCH', `/runs/${run.id}`, { body, ifMatch: etag ?? undefined, mergePatch: true });
+      const reply = await request<Run>('PATCH', `/runs/${run.id}`, { body, ifMatch: etag, mergePatch: true });
+      if (!stillHere()) return;
       say(`Saved.${reply.data.status !== before ? ` The new dates moved the status to ${reply.data.status}.` : ''}`);
       await refresh();
     } catch (err) {
+      if (!stillHere()) return;
       errors = fieldErrors(err);
       // 412: someone saved first. Reload so the next save starts from their version.
       if (err instanceof ApiError && err.status === 412) await refresh();
@@ -129,12 +153,16 @@
 
 {#if !session.me}
   <Page title="401 unauthenticated"><p><a class="underline" href="/signin?next=/staff/runs/{id}">Sign in</a> to manage this run.</p></Page>
+{:else if !isStaff()}
+  <Page title="403 forbidden"><p>This page is for staff who work on runs.</p></Page>
 {:else if loading}
   <Page title="Manage run"><p>Loading...</p></Page>
 {:else if missing}
   <Page title="404 not found"><p>Not found.</p></Page>
 {:else if error || !run}
   <Page title="Manage run"><p role="alert">{error}</p></Page>
+{:else if !mayManage(run)}
+  <Page title="403 forbidden"><p>You do not have a staff permission for this run.</p></Page>
 {:else}
   <Page title="Manage: {run.name}" scenarios="04a, 12, 14">
     <p><a class="underline" href="/staff/runs">All runs</a> / {run.course.title} / {run.short}</p>
@@ -154,7 +182,7 @@
         <p class="text-sm">No state action is open to you in this status.</p>
       {/if}
     </Box>
-    {#if may('run.write', run.id)}
+    {#if may('run.write', run)}
       <Box title="Settings">
         <Input label="Name" bind:value={form.name} error={errors.name} />
         <fieldset class="space-y-2">
@@ -165,7 +193,8 @@
         <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} />
         <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} />
         {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} />{/if}
-        <Button onclick={save} disabled={busy}>Save</Button>
+        {#if !etag}<p role="alert">A current ETag is required before saving. Reload this page.</p>{/if}
+        <Button onclick={save} disabled={busy || !etag}>Save</Button>
       </Box>
     {/if}
   </Page>

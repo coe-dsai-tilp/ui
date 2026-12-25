@@ -3,9 +3,10 @@
   // The API decides what may be read; each item carries its own decision.
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
-  import { ApiError, all, get, message } from '#lib/api/client.ts';
-  import { isStaff, onboarded, session } from '#lib/api/session.svelte.ts';
-  import type { Enrolment, OutlineItem, Run } from '#lib/api/schema.ts';
+  import { ApiError, all, get, message, latestRead } from '#lib/api/client.ts';
+  import { activeUser, mayManage, onboarded, session } from '#lib/api/session.svelte.ts';
+  import type { EnrolmentNext as Enrolment } from '#lib/api/pending.ts';
+  import type { OutlineItem, Run } from '#lib/api/schema.ts';
 
   let { id }: { id: string } = $props();
   let run: Run | null = $state(null);
@@ -15,7 +16,9 @@
   let error = $state('');
   let missing = $state(false);
 
+  const reads = latestRead();
   $effect(() => {
+    const current = reads.start();
     const key = encodeURIComponent(id);
     const who = session.me?.id;
     loading = true;
@@ -27,15 +30,18 @@
       who ? all<Enrolment>('/users/me/enrolments') : Promise.resolve([] as Enrolment[])
     ])
       .then(([r, list, enrolments]) => {
+        if (!current()) return;
         run = r;
         items = list;
-        mine = enrolments.find((e) => e.run.id === r.id && (e.status === 'enrolled' || e.status === 'completed'));
+        mine = enrolments.find((e) => e.run.id === r.id && (e.status === 'enrolled' || e.status === 'completed' || e.status === 'certified'));
       })
       .catch((e) => {
+        if (!current()) return;
         if (e instanceof ApiError && e.status === 404) missing = true;
         else error = message(e);
       })
-      .finally(() => (loading = false));
+      .finally(() => { if (current()) loading = false; });
+    return () => reads.invalidate();
   });
 
   const why = (i: OutlineItem) => {
@@ -70,6 +76,8 @@
         <p>You are {mine.status}. <a class="underline" href="/me/enrolments/{mine.id}">See progress</a></p>
       {:else if !session.me}
         <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+      {:else if !activeUser()}
+        <p>Learning is unavailable for this account.</p>
       {:else if !onboarded()}
         <p><a class="underline" href="/onboarding">Finish on-boarding</a> before you enrol.</p>
       {:else if ['scheduled', 'enrolling', 'running'].includes(run.status)}
@@ -77,7 +85,7 @@
       {:else}
         <p>This run is not taking enrolments ({run.status}).</p>
       {/if}
-      {#if isStaff()}<p><a class="underline" href="/staff/runs/{run.id}">Manage this run</a></p>{/if}
+      {#if mayManage(run)}<p><a class="underline" href="/staff/runs/{run.id}">Manage this run</a></p>{/if}
     </Box>
     <Box title="Items">
       {#if items.length}

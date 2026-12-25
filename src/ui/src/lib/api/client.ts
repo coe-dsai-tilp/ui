@@ -8,35 +8,61 @@ export const API = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, ''
 export const live = API !== '';
 // Dev sign-in (unsigned dev:<name> tokens) only when the env file asks for it.
 // The API also refuses those tokens unless it runs with APP_ENV=development.
-export const devAuth = live && import.meta.env.VITE_DEV_AUTH === '1';
+export const devAuth = live && import.meta.env.DEV && import.meta.env.VITE_DEV_AUTH === '1';
 
 const TOKEN = 'api-token';
 const TIMEOUT_MS = 15000;
 
-// The session registers what to do when the API rejects the token (session.svelte.ts).
-let onUnauthorized: () => void = () => setToken(null);
-export function whenUnauthorized(fn: () => void) {
+// An auth generation changes even when the same account signs in again.
+let generation = 0;
+let memoryToken: string | null | undefined;
+const pendingPosts = new Map<string, { key: string; at: number }>();
+let onUnauthorized: (error: ApiError) => void = () => setToken(null);
+export function whenUnauthorized(fn: (error: ApiError) => void) {
   onUnauthorized = fn;
-}
-function unauthorized() {
-  onUnauthorized();
 }
 
 export function token(): string | null {
+  if (memoryToken !== undefined) return memoryToken;
   try {
-    return sessionStorage.getItem(TOKEN);
+    const stored = sessionStorage.getItem(TOKEN);
+    return !devAuth && stored?.startsWith('dev:') ? null : stored;
   } catch {
     return null;
   }
 }
 
 export function setToken(t: string | null) {
+  generation++;
+  memoryToken = t;
+  pendingPosts.clear();
   try {
     if (t) sessionStorage.setItem(TOKEN, t);
     else sessionStorage.removeItem(TOKEN);
+    memoryToken = undefined;
   } catch {
-    // Storage can be unavailable; the user then signs in again after a reload.
+    // The in-memory session still works; reload requires sign-in.
   }
+}
+
+export function authSnapshot() {
+  return { generation, token: token() };
+}
+export function currentAuth(snapshot: ReturnType<typeof authSnapshot>) {
+  return generation === snapshot.generation && token() === snapshot.token;
+}
+
+// A page read may be replaced by a newer route/filter/account read.
+export function latestRead() {
+  let sequence = 0;
+  return {
+    start() {
+      const n = ++sequence;
+      const auth = authSnapshot();
+      return () => n === sequence && currentAuth(auth);
+    },
+    invalidate() { sequence++; }
+  };
 }
 
 // An RFC 9457 problem from the API. Code branches on `type`, never on `title`.
@@ -64,11 +90,27 @@ export type Reply<T> = { data: T; etag: string | null; status: number };
 
 export async function request<T>(method: string, path: string, opts: Options = {}): Promise<Reply<T>> {
   const headers: Record<string, string> = { Accept: 'application/json' };
-  const t = token();
+  const auth = authSnapshot();
+  const t = auth.token;
   if (t) headers.Authorization = `Bearer ${t}`;
   if (opts.body !== undefined) headers['Content-Type'] = opts.mergePatch ? 'application/merge-patch+json' : 'application/json';
-  // POSTs honour Idempotency-Key, so a retried click does not act twice.
-  if (method === 'POST') headers['Idempotency-Key'] = crypto.randomUUID();
+  const body = opts.body === undefined ? undefined : JSON.stringify(opts.body);
+  // Reuse the same key for a consecutive, identical, unresolved POST in this session.
+  // Only endpoints that honour Idempotency-Key have server-side replay.
+  const fingerprint = method === 'POST' ? JSON.stringify([path, body ?? null, opts.ifMatch ?? null]) : null;
+  // A different write is a new intent, not a retry of the previous one.
+  // GETs between attempts do not discard an unresolved key.
+  if (method !== 'GET') {
+    for (const key of pendingPosts.keys()) if (key !== fingerprint) pendingPosts.delete(key);
+  }
+  const now = Date.now();
+  for (const [key, value] of pendingPosts) if (now - value.at >= 23 * 60 * 60 * 1000) pendingPosts.delete(key);
+  if (fingerprint !== null) {
+    const previous = pendingPosts.get(fingerprint);
+    const entry = previous ?? { key: crypto.randomUUID(), at: now };
+    pendingPosts.set(fingerprint, entry);
+    headers['Idempotency-Key'] = entry.key;
+  }
   if (opts.ifMatch) headers['If-Match'] = opts.ifMatch;
 
   // The whole request, the body included, is given up after TIMEOUT_MS, so a
@@ -81,11 +123,13 @@ export async function request<T>(method: string, path: string, opts: Options = {
     res = await fetch(`${API}${path}`, {
       method,
       headers,
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      cache: t ? 'no-store' : 'default',
+      body,
       signal: timer.signal
     });
     text = await res.text();
   } catch (e) {
+    if (!currentAuth(auth)) throw new ApiError(0, { title: 'Request superseded', detail: 'The account changed while the request was running.' });
     if (timer.signal.aborted || (e instanceof DOMException && e.name === 'AbortError')) {
       throw new ApiError(0, { title: 'API timed out', detail: `No answer from ${API} within ${TIMEOUT_MS / 1000} seconds.` });
     }
@@ -93,8 +137,8 @@ export async function request<T>(method: string, path: string, opts: Options = {
   } finally {
     clearTimeout(stop);
   }
-  // A 401 on a request that carried a token: the API no longer accepts it.
-  if (res.status === 401 && t) unauthorized();
+  // Never apply a result (even a 401) to a different login generation.
+  if (!currentAuth(auth)) throw new ApiError(0, { title: 'Request superseded', detail: 'The account changed while the request was running.' });
   let data: unknown = null;
   if (text) {
     try {
@@ -103,7 +147,15 @@ export async function request<T>(method: string, path: string, opts: Options = {
       data = { title: text.slice(0, 200) };
     }
   }
-  if (!res.ok) throw new ApiError(res.status, (data as Record<string, unknown>) ?? {});
+  const problem = !res.ok ? new ApiError(res.status, (data as Record<string, unknown>) ?? {}) : null;
+  // A transport failure leaves the entry pending. A definitive response
+  // ends this attempt, except when the API explicitly asks for the same key.
+  if (fingerprint !== null && pendingPosts.get(fingerprint)?.key === headers['Idempotency-Key']
+      && problem?.type !== 'idempotency-in-progress') pendingPosts.delete(fingerprint);
+  if (problem) {
+    if (res.status === 401 && t) onUnauthorized(problem);
+    throw problem;
+  }
   return { data: data as T, etag: res.headers.get('ETag'), status: res.status };
 }
 
@@ -115,14 +167,22 @@ export const put = async <T>(path: string, body?: unknown) => (await request<T>(
 export async function all<T>(path: string, cap = 20): Promise<T[]> {
   const out: T[] = [];
   let cursor: string | null = null;
+  const seen = new Set<string>();
+  const auth = authSnapshot();
   for (let i = 0; i < cap; i++) {
     const sep = path.includes('?') ? '&' : '?';
-    const page: { items: T[]; next_cursor: string | null } = await get(cursor ? `${path}${sep}cursor=${encodeURIComponent(cursor)}` : path);
+    const page: { items: T[]; next_cursor: string | null; truncated?: boolean } = await get(cursor ? `${path}${sep}cursor=${encodeURIComponent(cursor)}` : path);
+    if (!currentAuth(auth)) throw new ApiError(0, { title: 'Request superseded' });
     out.push(...page.items);
     cursor = page.next_cursor;
-    if (!cursor) break;
+    if (!cursor) {
+      if (page.truncated) throw new ApiError(0, { title: 'Incomplete results', detail: 'The API marked this list as truncated.' });
+      return out;
+    }
+    if (seen.has(cursor)) throw new ApiError(0, { title: 'Incomplete results', detail: 'The API repeated a pagination cursor.' });
+    seen.add(cursor);
   }
-  return out;
+  throw new ApiError(0, { title: 'Incomplete results', detail: 'The page limit was reached; the full list could not be loaded.' });
 }
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

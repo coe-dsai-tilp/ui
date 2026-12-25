@@ -111,8 +111,21 @@ def main(p):
     pg.goto(BASE + "/runs/d0000000-0000-4000-8000-000000000001/enrol")
     pg.get_by_role("button", name="Enrol", exact=True).click()
     expect(h1()).to_have_text("Progress: Jan 2027 batch")
-    pg.get_by_role("button", name="Mark a3f-0b2-01 done").click()
-    check("progress on an item not open yet shows 403 Not yet available", lambda: expect(pg.get_by_text(re.compile("403 Not yet available"))).to_be_visible())
+    def unavailable_progress():
+        expect(pg.get_by_role("button", name="Mark a3f-0b2-01 done")).to_be_disabled()
+        expect(pg.get_by_role("button", name="Mark a3f-0b2-01 done").locator("..").get_by_text(re.compile(r"Opens |not yet available"))).to_be_visible()
+        # Keep the server-side negative test; the UI no longer sends this invalid click.
+        enrolment_id = pg.url.rstrip("/").split("/")[-1]
+        req = urllib.request.Request(API_URL + f"/enrolments/{enrolment_id}/progress/a3f-0b2-01",
+            method="PUT", data=b'{"state":"done"}',
+            headers={"Authorization": f"Bearer dev:{N['ea']}", "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(req)
+            raise AssertionError("Server unexpectedly accepted unavailable progress")
+        except urllib.error.HTTPError as e:
+            assert e.code == 403, f"Expected 403; got {e.code}"
+            assert json.loads(e.read())["type"].endswith("/not-yet-available")
+    check("unavailable progress is disabled in UI and API independently returns 403", unavailable_progress)
 
     # Complete with every item marked done.
     pg.goto(BASE + f"/runs/{PY}/enrol")
