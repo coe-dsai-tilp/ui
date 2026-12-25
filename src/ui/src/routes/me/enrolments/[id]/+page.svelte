@@ -14,7 +14,14 @@
   const done = $derived(list.filter((i) => e && progressState(e, i.item_id) === 'done').length);
   let markAll = $state(false);
 
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveEnrolment from '#lib/live/Enrolment.svelte';
 </script>
+
+{#if live}
+  <LiveEnrolment id={page.params.id ?? ''} />
+{:else}
 
 {#if !me()}
   <Page title="401 unauthenticated"><p>Sign in to view progress.</p></Page>
@@ -49,4 +56,5 @@
     {/if}
   </Box>
 </Page>
+{/if}
 {/if}

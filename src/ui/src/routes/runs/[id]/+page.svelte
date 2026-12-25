@@ -10,7 +10,14 @@
   const visible = $derived(canSeeRun(run));
   const all = $derived(runItems(run).filter((i) => !i.flags.hidden || canPreviewItems()));
   const modules = $derived([...new Set(all.map((i) => i.module))]);
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveRun from '#lib/live/Run.svelte';
 </script>
+
+{#if live}
+  <LiveRun id={page.params.id ?? ''} />
+{:else}
 
 {#if !visible}
   <Page title="404 not found"><p>Not found.</p></Page>
@@ -57,4 +64,5 @@
     {/each}
     <p class="text-sm">Found a problem in an item? Open it and use "Report a problem".</p>
 </Page>
+{/if}
 {/if}

@@ -31,7 +31,14 @@
     say(`201 draft run created. Job repo.create queued${forkOf ? `, copying ${forkOf}` : ''}.`);
     name = '';
   }
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveStaffRuns from '#lib/live/StaffRuns.svelte';
 </script>
+
+{#if live}
+  <LiveStaffRuns />
+{:else}
 
 <Page title="Staff: runs" scenarios="04a, 12, 14">
   {#if isStaff()}
@@ -69,3 +76,4 @@
     <Guard need="run.write">{null}</Guard>
   {/if}
 </Page>
+{/if}

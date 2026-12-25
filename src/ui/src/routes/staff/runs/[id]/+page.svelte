@@ -52,7 +52,14 @@
     run.access_audience = run.access_mode === 'closed' ? null : (form.access_audience as 'all' | 'run_auditor');
     say(`200 saved.${run.status !== before ? ` The new dates moved the status to ${run.status}.` : ''} If access narrowed, the public copy is purged.`);
   }
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveStaffRun from '#lib/live/StaffRun.svelte';
 </script>
+
+{#if live}
+  <LiveStaffRun id={page.params.id ?? ''} />
+{:else}
 
 {#if !canSeeRun(run)}
   <Page title="404 not found"><p>Not found.</p></Page>
@@ -108,4 +115,5 @@
     {/if}
   {/if}
 </Page>
+{/if}
 {/if}

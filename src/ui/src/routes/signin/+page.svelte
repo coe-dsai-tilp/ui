@@ -12,7 +12,14 @@
     const safe = next && /^\/(?![/\\])/.test(next) ? next : '/me';
     await goto(db.users[persona].onboarding.finished ? safe : '/onboarding');
   }
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveSignIn from '#lib/live/SignIn.svelte';
 </script>
+
+{#if live}
+  <LiveSignIn />
+{:else}
 
 <Page title="Sign in" scenarios="01, 02">
   <p>Sign in goes to the OIDC provider. In this prototype, pick who comes back.</p>
@@ -22,3 +29,4 @@
     {/each}
   </div>
 </Page>
+{/if}

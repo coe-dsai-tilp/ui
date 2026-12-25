@@ -6,7 +6,14 @@
 
   let q = $state('');
   const found = $derived(db.courses.filter((c) => `${c.title} ${c.summary}`.toLowerCase().includes(q.toLowerCase())));
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveCatalogue from '#lib/live/Catalogue.svelte';
 </script>
+
+{#if live}
+  <LiveCatalogue />
+{:else}
 
 <Page title="Catalogue" scenarios="01, 11, 14">
   <Input label="Search courses" type="search" bind:value={q} />
@@ -20,3 +27,4 @@
     <p>No course matches.</p>
   {/each}
 </Page>
+{/if}

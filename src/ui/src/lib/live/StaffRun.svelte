@@ -1,0 +1,172 @@
+<script lang="ts">
+  // GET /runs/{run} (with its ETag), PATCH /runs/{run} with If-Match, and the
+  // state actions POST /runs/{run}/submit|approve|reject|archive|suspend|restore
+  // (api.md 5.4). The API checks the permission and the status of each action;
+  // its answer is shown as it comes.
+  import Page from '#lib/components/Page.svelte';
+  import Box from '#lib/components/Box.svelte';
+  import Button from '#lib/components/Button.svelte';
+  import Input from '#lib/components/Input.svelte';
+  import Select from '#lib/components/Select.svelte';
+  import { ApiError, fieldErrors, message, request } from '#lib/api/client.ts';
+  import { may, session } from '#lib/api/session.svelte.ts';
+  import { say, time, withOffset } from '#lib/stub/db.svelte.ts';
+  import type { Run } from '#lib/api/schema.ts';
+
+  let { id }: { id: string } = $props();
+  let run: Run | null = $state(null);
+  let etag: string | null = $state(null);
+  let loading = $state(true);
+  let error = $state('');
+  let missing = $state(false);
+  let busy = $state(false);
+  let reason = $state('');
+  let errors: Record<string, string> = $state({});
+  let form = $state({ name: '', starts_at: '', ends_at: '', enrol_opens_at: '', enrol_closes_at: '', capacity: '', access_mode: 'closed', access_audience: 'all' });
+  const dates = ['enrol_opens_at', 'enrol_closes_at', 'starts_at', 'ends_at'] as const;
+
+  // Which action each status may take (api.md 5.4). The API has the last word.
+  const label: Record<string, string> = { submit: 'Submit for approval', approve: 'Approve', reject: 'Send back to draft', archive: 'Archive', suspend: 'Take down', restore: 'Restore' };
+  const from: Record<string, string[]> = {
+    submit: ['draft'],
+    approve: ['draft', 'submitted'],
+    reject: ['submitted'],
+    archive: ['closed'],
+    suspend: ['submitted', 'scheduled', 'enrolling', 'running', 'closed', 'archived'],
+    restore: ['suspended']
+  };
+  const need: Record<string, string> = { submit: 'run.submit', approve: 'run.approve', reject: 'run.reject', archive: 'run.write', suspend: 'run.takedown', restore: 'run.restore' };
+  const needsReason = ['reject', 'suspend', 'restore'];
+  const open = $derived(run ? Object.keys(label).filter((a) => from[a].includes(run!.status) && may(need[a], run!.id)) : []);
+
+  function fill(r: Run) {
+    form.name = r.name;
+    for (const k of dates) form[k] = r[k] ?? '';
+    form.capacity = r.capacity === null ? '' : String(r.capacity);
+    form.access_mode = r.access_mode;
+    form.access_audience = r.access_audience ?? 'all';
+  }
+
+  async function refresh() {
+    try {
+      const reply = await request<Run>('GET', `/runs/${encodeURIComponent(id)}`);
+      run = reply.data;
+      etag = reply.etag;
+      fill(reply.data);
+      error = '';
+      missing = false;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) missing = true;
+      else error = message(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  $effect(() => {
+    id;
+    if (session.me) refresh();
+  });
+
+  async function act(a: string) {
+    if (!run || busy) return;
+    errors = needsReason.includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {};
+    if (errors.reason) return say(`422 validation: ${errors.reason}`);
+    busy = true;
+    try {
+      await request('POST', `/runs/${run.id}/${a}`, needsReason.includes(a) ? { body: { reason: reason.trim() } } : {});
+      say(`${label[a]}: done.`);
+      reason = '';
+      await refresh();
+    } catch (e) {
+      errors = fieldErrors(e);
+      say(message(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  // Only the fields that changed are sent (merge patch).
+  async function save() {
+    if (!run || busy) return;
+    const e: Record<string, string> = {};
+    if (!form.name.trim()) e.name = 'A name is required.';
+    for (const k of dates) if (form[k] && !withOffset(form[k])) e[k] = 'Give a date and time with its offset, like 2027-01-05T09:00:00+05:30.';
+    const after = (a: (typeof dates)[number], b: (typeof dates)[number]) => form[a] && form[b] && !e[a] && !e[b] && time(form[b]) <= time(form[a]);
+    if (after('enrol_opens_at', 'enrol_closes_at')) e.enrol_closes_at = 'Enrolment must close after it opens.';
+    if (after('starts_at', 'ends_at')) e.ends_at = 'The run must end after it starts.';
+    const cap = form.capacity.trim();
+    if (cap && (!/^\d+$/.test(cap) || !Number.isSafeInteger(Number(cap)))) e.capacity = 'Capacity must be a non-negative whole number, or empty for no limit.';
+    errors = e;
+    if (Object.keys(e).length) return say(`422 validation: ${Object.keys(e).length} field(s) need fixing.`);
+
+    const body: Record<string, unknown> = {};
+    if (form.name.trim() !== run.name) body.name = form.name.trim();
+    for (const k of dates) if ((form[k] || null) !== (run[k] ?? null)) body[k] = form[k] || null;
+    const capacity = cap ? Number(cap) : null;
+    if (capacity !== run.capacity) body.capacity = capacity;
+    if (form.access_mode !== run.access_mode) body.access_mode = form.access_mode;
+    const audience = form.access_mode === 'closed' ? null : form.access_audience;
+    if (audience !== run.access_audience) body.access_audience = audience;
+    if (!Object.keys(body).length) return say('Nothing changed.');
+
+    busy = true;
+    try {
+      const before = run.status;
+      const reply = await request<Run>('PATCH', `/runs/${run.id}`, { body, ifMatch: etag ?? undefined, mergePatch: true });
+      say(`Saved.${reply.data.status !== before ? ` The new dates moved the status to ${reply.data.status}.` : ''}`);
+      await refresh();
+    } catch (err) {
+      errors = fieldErrors(err);
+      // 412: someone saved first. Reload so the next save starts from their version.
+      if (err instanceof ApiError && err.status === 412) await refresh();
+      say(message(err));
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if !session.me}
+  <Page title="401 unauthenticated"><p><a class="underline" href="/signin?next=/staff/runs/{id}">Sign in</a> to manage this run.</p></Page>
+{:else if loading}
+  <Page title="Manage run"><p>Loading...</p></Page>
+{:else if missing}
+  <Page title="404 not found"><p>Not found.</p></Page>
+{:else if error || !run}
+  <Page title="Manage run"><p role="alert">{error}</p></Page>
+{:else}
+  <Page title="Manage: {run.name}" scenarios="04a, 12, 14">
+    <p><a class="underline" href="/staff/runs">All runs</a> / {run.course.title} / {run.short}</p>
+    <Box title="Status: {run.status}">
+      <p>Revision {run.current_rev ?? 'none'}. <a class="underline" href="/runs/{run.id}">Learner view</a></p>
+      {#if open.length}
+        {#if open.some((a) => needsReason.includes(a))}
+          <Input label="Reason (needed to send back, take down or restore)" bind:value={reason} error={errors.reason} />
+        {/if}
+        <div class="flex flex-wrap gap-2">
+          {#each open as a (a)}
+            <Button onclick={() => act(a)} disabled={busy}>{label[a]}</Button>
+          {/each}
+        </div>
+        <p class="text-sm">The API answers each action by your permission at this run; a refusal is shown above.</p>
+      {:else}
+        <p class="text-sm">No state action is open to you in this status.</p>
+      {/if}
+    </Box>
+    {#if may('run.write', run.id)}
+      <Box title="Settings">
+        <Input label="Name" bind:value={form.name} error={errors.name} />
+        <fieldset class="space-y-2">
+          <legend class="font-bold">Dates (IST, +05:30)</legend>
+          {#each dates as k (k)}<Input label={k.replaceAll('_', ' ')} bind:value={form[k]} error={errors[k]} placeholder="2027-01-05T09:00:00+05:30" />{/each}
+          <p class="text-sm">Leave "ends at" empty for a self-paced run.</p>
+        </fieldset>
+        <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} />
+        <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} />
+        {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} />{/if}
+        <Button onclick={save} disabled={busy}>Save</Button>
+      </Box>
+    {/if}
+  </Page>
+{/if}

@@ -19,7 +19,14 @@
     ['Withdrawn', mine.filter((e) => e.status === 'withdrawn' || e.status === 'removed')]
   ] as const);
 
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveMyLearning from '#lib/live/MyLearning.svelte';
 </script>
+
+{#if live}
+  <LiveMyLearning />
+{:else}
 
 {#if !me()}
   <Page title="401 unauthenticated"><p><a class="underline" href="/signin?next=/me">Sign in</a> to view learning.</p></Page>
@@ -60,4 +67,5 @@
   {/each}
 </Page>
 
+{/if}
 {/if}

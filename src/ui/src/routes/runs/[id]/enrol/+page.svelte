@@ -15,7 +15,14 @@
   async function accept() {
     if (enrol(run)) await goto(`/runs/${run.id}`);
   }
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveEnrol from '#lib/live/Enrol.svelte';
 </script>
+
+{#if live}
+  <LiveEnrol id={page.params.id ?? ''} />
+{:else}
 
 {#if !canSeeRun(run) || hidden(run)}
   <Page title="404 not found"><p>Not found.</p></Page>
@@ -45,4 +52,5 @@
   {/if}
 </Page>
 
+{/if}
 {/if}

@@ -65,7 +65,14 @@
     if (marketing) recordConsent('marketing', 'grant');
     step = 5;
   }
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveOnboarding from '#lib/live/Onboarding.svelte';
 </script>
+
+{#if live}
+  <LiveOnboarding />
+{:else}
 
 <Page title="On-boarding" scenarios="02, 03">
   {#if !me()}
@@ -130,3 +137,4 @@
     {/if}
   {/if}
 </Page>
+{/if}
