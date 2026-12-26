@@ -15,7 +15,7 @@
   if (live) load();
   // The screens connected to the API. Any other screen would show stub data
   // in live mode, so it says that it is not connected instead.
-  const connected = new Set(['/', '/signin', '/onboarding', '/courses/[slug]', '/runs/[id]', '/runs/[id]/enrol', '/me', '/me/enrolments/[id]', '/staff/runs', '/staff/runs/[id]']);
+  const connected = new Set(['/', '/signin', '/onboarding', '/courses/[slug]', '/runs/[id]', '/runs/[id]/enrol', '/me', '/me/enrolments/[id]', '/staff/runs', '/staff/runs/[id]', '/search']);
   const shown = $derived(!live || page.route.id === null || connected.has(page.route.id));
 
   // ?as=<persona> picks a persona, so a screen can be linked.

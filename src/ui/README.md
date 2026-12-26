@@ -96,6 +96,9 @@ Known limits, from the API and the database, not the UI:
 | `VITE_API_URL` | `.env.api` | The Core API base, e.g. `http://localhost:8080/api/v1`. Set: live mode. Unset: stub mode. |
 | `VITE_DEV_AUTH` | `.env.api` | `1` shows the development sign-in (`dev:<name>` tokens) on the dev server. |
 | `VITE_DEV_AUTH_BUILD` | shell, at build time | `1` keeps the development sign-in in a built copy too (with `VITE_DEV_AUTH=1`). Off by default. Only for a demo deployment behind a password page: anyone who reaches it can sign in as any user, and the page says so in a banner. |
+| `VITE_SEARCH_URL` | `.env.api` | The base under which the search service answers `POST /search`, e.g. `/api/v1`. Unset: the API base. |
+| `VITE_SEARCH_MOCK` | `.env.api` | `1` answers the search page with sample results in the service's format; `0` asks the search service. |
+| `SEARCH_TARGET` | shell | Where the dev server forwards `/api/v1/search`. Default `http://localhost:8090`, the search service's default. |
 
 Development sign-in is for local demos (Vite dev server only; disabled in built assets unless `VITE_DEV_AUTH_BUILD=1` is set when building): the API accepts `dev:<name>` only with
 `DEV_AUTH=1` and `APP_ENV=development`, and refuses it otherwise. Production
@@ -123,6 +126,31 @@ Live reads disregard results from old accounts, routes and filters. Safeguards:
 - The progress UI disables unavailable items using the outline read decision. The live-edge suite independently checks the API refusal.
 
 For focused UI-only verification, start the Vite dev server in API mode and run `python scripts/ui-hardening-check.py`. It simulates the API in the browser to exercise races, retries, pagination, staff permissions, ETags and learning controls. It does not run real DB tests.
+
+## Lesson search
+
+`/search` (header: "Search lessons") asks the search service (search repo,
+`docs/api.md`) with `POST /api/v1/search` and `{"filter": {"q": ...}, "limit": 10}`.
+A signed-in user sends the same bearer token as to the API; a visitor sends none,
+so each person finds only the lessons they may open. Results show the course, the
+run, the lesson, its kind and each matching place (pages, slide, sheet range, or a
+time in a video) with its snippet as plain text. An "Open" link to the run appears
+only when `read.allowed` is true. On any error nothing is shown; `core-unavailable`
+in particular shows no results at all.
+
+The search service sends no CORS headers, so in development the Vite dev server
+forwards `/api/v1/search` to it (`vite.config.js`). In a deployment the proxy in
+front must send that path to the service, as its README says.
+
+`.env.api` starts with `VITE_SEARCH_MOCK=1`: sample results, marked as such on the
+page, so the page works without the service. To use the service, run it (default
+port 8090) and start the UI with `VITE_SEARCH_MOCK=0 npm run dev:api`.
+
+`python3 scripts/search-check.py` checks the page in the browser with a simulated
+API. With `VITE_SEARCH_MOCK=1` it checks the sample results; with
+`SEARCH_TARGET=http://localhost:8099 VITE_SEARCH_MOCK=0 npm run dev:api` it starts
+a stand-in service on port 8099 and checks the request, the results and every
+error type of `docs/api.md`. It does not run the real search service.
 
 ## Running the tests
 
