@@ -34,7 +34,7 @@
 
 <Page title="Sign in" scenarios="01, 02">
   {#if !devAuth}
-    <p>Sign-in through the OIDC provider is not connected in the UI yet. For a local demo, run <code>npm run dev:api</code> with <code>VITE_DEV_AUTH=1</code> (as <code>.env.api</code> does) against an API run with <code>DEV_AUTH=1</code>.</p>
+    <p>Sign-in through the OIDC provider is not connected in the UI yet. For a local demo, run <code>npm run dev:api</code> with <code>VITE_DEV_AUTH=1</code> (as <code>.env.api</code> does) against an API run with <code>DEV_AUTH=1</code>. A built copy also needs <code>VITE_DEV_AUTH_BUILD=1</code>.</p>
   {:else}
   <p>Development sign-in, for local demos only: the API accepts these unsigned tokens only with <code>DEV_AUTH=1</code> and <code>APP_ENV=development</code>. The real system signs in through the OIDC provider. Pick a name.</p>
   <div class="flex flex-wrap gap-2">
