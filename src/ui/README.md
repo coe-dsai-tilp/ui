@@ -110,11 +110,12 @@ which the project does not have yet. With live mode on and `VITE_DEV_AUTH` unset
 A demo build with development sign-in, for a deployment behind a password page:
 
 ```sh
-VITE_API_URL=https://<host>/api/v1 VITE_DEV_AUTH_BUILD=1 npx vite build --mode api
+VITE_API_URL=https://<host>/api/v1 VITE_DEV_AUTH_BUILD=1 VITE_SEARCH_MOCK=0 npx vite build --mode api
 ```
 
 The API there must also run with `DEV_AUTH=1` and `APP_ENV=development`, or it
-refuses the `dev:<name>` tokens.
+refuses the `dev:<name>` tokens. `VITE_SEARCH_MOCK=0` makes the search page ask the
+search service; without it the build shows the sample results of `.env.api`.
 
 Stub mode: `npm run dev` (personas in the header). Live mode: start the API,
 then `npm run dev:api` and open http://localhost:5173.
