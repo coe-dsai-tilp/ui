@@ -12,7 +12,14 @@
     ['Current runs', mine.filter(current)],
     ['Archive', mine.filter((r) => r.status === 'closed' || r.status === 'archived')]
   ] as const);
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveCourse from '#lib/live/Course.svelte';
 </script>
+
+{#if live}
+  <LiveCourse slug={page.params.slug ?? ''} />
+{:else}
 
 <Page title={course.title} scenarios="01, 11, 14">
   <p>{course.summary} Floated by {course.org.name}.</p>
@@ -35,3 +42,4 @@
     </Box>
   {/if}
 </Page>
+{/if}

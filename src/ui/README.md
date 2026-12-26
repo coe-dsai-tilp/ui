@@ -2,7 +2,8 @@
 
 Grey-box screens on stub data, following [docs/conduct-ui.md](https://github.com/coe-dsai-tilp/commons/blob/develop/docs/conduct-ui.md)
 in the commons repo.
-SvelteKit and Tailwind, client-side only, no PWA, no call to a real API.
+SvelteKit and Tailwind, client-side only, no PWA. By default no page calls a
+real API; live mode (below) connects some of them to the Core API.
 
 ```sh
 npm install
@@ -17,6 +18,118 @@ Pick a persona in the header, or add `?as=<persona>` to a URL: `visitor`,
 `learner`, `newuser`, `minor`, `suspended`, `author`, `moderator`, `org_admin`,
 `platform_admin`, `privacy_officer`, `log_auditor`, `forum_moderator`.
 State lives in memory and resets on reload.
+
+## Live mode: the pages on the real API
+
+`npm run dev:api` starts the same UI with `VITE_API_URL` from `.env.api`
+(`http://localhost:8080/api/v1`). Then these pages call the Core API (the
+`api` repo, branch `final-api`) instead of the stub store:
+
+| Flow | Pages | API (docs/api.md) |
+|---|---|---|
+| Sign in | `/signin`, `/onboarding` | `GET /users/me`, `GET /users/me/permissions`, `POST /users/me/onboarding` |
+| Courses | `/`, `/courses/[slug]` | `GET /courses`, `GET /courses/{course}`, `GET /courses/{course}/runs` |
+| Enrolment | `/runs/[id]`, `/runs/[id]/enrol` | `GET /runs/{run}`, `GET /runs/{run}/items`, `POST /runs/{run}/enrolments` |
+| My learning | `/me`, `/me/enrolments/[id]` | `GET /users/me/enrolments`, `/completed-courses`, `/withdrawals`, `GET /enrolments/{id}`, `GET`/`PUT .../progress`, `POST .../complete`, `POST .../withdraw` |
+| Staff runs | `/staff/runs`, `/staff/runs/[id]` | `GET /runs`, `GET`/`PATCH /runs/{run}` (with `If-Match`), `POST /runs/{run}/submit`, `approve`, `reject`, `archive`, `suspend`, `restore` |
+
+Every other page stays on the stub store, and the menu in live mode shows only
+the pages above. Other npm scripts do not read `.env.api`, so the build, the
+smoke test and the browser suites still run on the stub store.
+
+Sign-in uses the API's development tokens; see "Environment and sign-in" below.
+
+To run the API locally (from the `api` repo's README), with `pgdb` checked out
+on `develop` beside `api`, PostgreSQL 16 or later and Go:
+
+```sh
+export DATABASE_URL="postgres://$USER@localhost:5432/commons_dev?sslmode=disable"
+go run ./cmd/migrate up
+APP_ENV=development go run ./cmd/migrate seed
+APP_ENV=development DEV_AUTH=1 CORS_ORIGINS=http://localhost:5173 go run ./cmd/api
+```
+
+The demo data has four courses (one is a draft), five runs, and one user,
+`priya`, the author of the draft run. Any other name makes a new user at first
+sign-in, who then finishes on-boarding.
+
+The sign-in is kept in `sessionStorage`, so it lasts across reloads but each
+new tab signs in again. Run actions show only to holders of their permission
+(`GET /users/me/permissions`); the run, course, org or platform grant must match the run. The API has the last word and its refusal is shown as it comes.
+
+`scripts/live-check.py` drives these flows in a browser (32 checks) against a
+freshly seeded API and `npm run dev:api`. `scripts/live-edge-check.py` adds the
+edge cases (43 checks: refusals, a full run, a minor, 412, suspended users,
+a 401 in mid-session, the ten connected screens, screens not connected) and needs a platform admin made by pgdb's bootstrap
+script. Both change the demo data, so each runs on its own fresh seed; see
+their docstrings.
+
+In live mode, screens outside these flows say "Not connected in live mode"
+instead of showing stub data. A request with no answer, body included, is
+given up after 15 seconds ("API timed out"); a refused connection says "API not
+reachable". A 401 on a request from the current login drops the token and
+clears the session: the page shows its signed-out state and the header offers
+"Sign in" again. The API lets browsers cache public reads for 60 seconds, so a visitor
+can see a change up to a minute late; signed-in reads are not cached.
+
+Known limits, from the API and the database, not the UI:
+
+- Items have no titles yet, because no worker builds the revision manifest, so
+  the item id is shown.
+- Certificates are never issued: no worker exists.
+- Creating a run needs `run.create` at the course; it is not connected yet.
+- Messages to a minor's guardian are not built in the API.
+- With the `rbac` migrations on (api `final-api` 0041550 with PR #4, pgdb
+  `develop` 9856e3d, rbac `develop` 97957ef, API connecting as `commons_app`),
+  sign-in, catalogue, enrolment, withdrawal, progress and the staff run pages
+  work, and one learner cannot read another's enrolment (404). Completing an
+  enrolment does not: `POST /enrolments/{id}/complete`, and the progress write
+  that finishes the last item, return 500, because rbac's `enrolment_update`
+  policy lets the owner set only `enrolled` or `withdrawn`, while api.md (5.7)
+  lets the owner complete. The fix belongs to rbac or pgdb and the API; the UI
+  needs no workaround. Re-run the live tests after an approved backend correction.
+
+## Environment and sign-in
+
+| Variable | Where | Meaning |
+|---|---|---|
+| `VITE_API_URL` | `.env.api` | The Core API base, e.g. `http://localhost:8080/api/v1`. Set: live mode. Unset: stub mode. |
+| `VITE_DEV_AUTH` | `.env.api` | `1` shows the development sign-in (`dev:<name>` tokens). Never set it for a deployment. |
+
+Development sign-in is for local demos (Vite dev server only; disabled in built assets): the API accepts `dev:<name>` only with
+`DEV_AUTH=1` and `APP_ENV=development`, and refuses it otherwise. Production
+sign-in is OIDC: the API verifies provider tokens when `OIDC_ISSUER`,
+`OIDC_AUDIENCE` and `OIDC_JWKS_URL` are set, but the UI has no OIDC login yet.
+That needs the provider's issuer, a client id and a registered redirect URI,
+which the project does not have yet. With live mode on and `VITE_DEV_AUTH` unset, or in a built app, the sign-in page says so instead of offering dev sign-in.
+
+Stub mode: `npm run dev` (personas in the header). Live mode: start the API,
+then `npm run dev:api` and open http://localhost:5173.
+
+Live reads disregard results from old accounts, routes and filters. Safeguards:
+- A consecutive unresolved identical POST reuses its idempotency key within the current login, if retried; an intervening write starts a new intent; a definitive response ends the attempt. Only endpoints which honour that header support replay. No automatic POST retries are made.
+- A missing ETag prevents staff saves. Stale ETag refusals still reload the latest record.
+- Pagination stops with an explicit error rather than silently presenting partial results.
+- The progress UI disables unavailable items using the outline read decision. The live-edge suite independently checks the API refusal.
+
+For focused UI-only verification, start the Vite dev server in API mode and run `python scripts/ui-hardening-check.py`. It simulates the API in the browser to exercise races, retries, pagination, staff permissions, ETags and learning controls. It does not run real DB tests.
+
+## Running the tests
+
+```sh
+npm ci
+npm run check                     # svelte-check: types and Svelte warnings
+npm run build
+npm run smoke                     # 60 page checks on the build; CHROMIUM=<path> if `chromium` is not on PATH
+sh scripts/run-browser-tests.sh   # builds, starts a preview, runs the five stub-mode suites
+```
+
+The browser suites and the live scripts need Python 3 with Playwright
+(`pip install playwright`, then `python3 -m playwright install chromium`, or
+set `CHROMIUM` to an installed Chrome or Chromium). For the live scripts, start
+the API as above on a fresh seed, run `npm run dev:api`, then
+`python3 scripts/live-check.py`; reseed, make the platform admin, and run
+`python3 scripts/live-edge-check.py`.
 
 ## Scenarios to screens
 

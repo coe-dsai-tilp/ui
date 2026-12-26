@@ -4,8 +4,19 @@
   import Msg from '#lib/components/Msg.svelte';
   import { active, can, db, forum, isStaff, me, ui } from '#lib/stub/db.svelte.ts';
   import { personas } from '#lib/stub/data.ts';
+  import { live } from '#lib/api/client.ts';
+  import { load, session } from '#lib/api/session.svelte.ts';
+  import LiveHeader from '#lib/live/Header.svelte';
+  import Page from '#lib/components/Page.svelte';
 
   let { children } = $props();
+
+  // Live mode (VITE_API_URL set): the API says who is signed in.
+  if (live) load();
+  // The screens connected to the API. Any other screen would show stub data
+  // in live mode, so it says that it is not connected instead.
+  const connected = new Set(['/', '/signin', '/onboarding', '/courses/[slug]', '/runs/[id]', '/runs/[id]/enrol', '/me', '/me/enrolments/[id]', '/staff/runs', '/staff/runs/[id]']);
+  const shown = $derived(!live || page.route.id === null || connected.has(page.route.id));
 
   // ?as=<persona> picks a persona, so a screen can be linked.
   const asked = page.url.searchParams.get('as');
@@ -48,6 +59,9 @@
 </script>
 
 <a class="sr-only focus:not-sr-only" href="#main">Skip to content</a>
+{#if live}
+<LiveHeader />
+{:else}
 <header class="border-b border-gray-500 p-3">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <nav aria-label="Main" class="flex flex-wrap gap-x-6 gap-y-2">
@@ -87,11 +101,20 @@
 {:else if me()?.status === 'erasure_pending'}
   <p class="border-b border-gray-500 p-2 text-sm">Your account is being erased. It is suspended until then.</p>
 {/if}
+{/if}
 <main id="main" class="mx-auto max-w-4xl p-4">
   <Msg />
-  {@render children()}
+  {#if !live || session.ready}
+    {#if shown}
+      {@render children()}
+    {:else}
+      <Page title="Not connected in live mode"><p>This screen still uses stub data, so it is off in live mode. Run <code>npm run dev</code> to see it. <a class="underline" href="/">Back to the catalogue</a></p></Page>
+    {/if}
+  {:else}
+    <p>Loading your account...</p>
+  {/if}
 </main>
 <!-- docs/forum/ui.md: the grievance link sits in the footer and the account menu. -->
 <footer class="mt-8 border-t border-gray-500 p-3 text-sm">
-  <a class="underline" href={forum.grievance}>Complain to the Grievance Officer</a>
+  {#if live}<span>Grievance service is not connected in live mode.</span>{:else}<a class="underline" href={forum.grievance}>Complain to the Grievance Officer</a>{/if}
 </footer>
