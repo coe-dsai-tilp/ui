@@ -9,6 +9,7 @@
     (
       [
         ['/', 'Catalogue', true],
+        ['/search', 'Search lessons', true],
         ['/me', 'My learning', !!session.me && activeUser()],
         ['/staff/runs', 'Runs', isStaff()]
       ] as [string, string, boolean][]
