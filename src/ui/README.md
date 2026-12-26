@@ -94,14 +94,24 @@ Known limits, from the API and the database, not the UI:
 | Variable | Where | Meaning |
 |---|---|---|
 | `VITE_API_URL` | `.env.api` | The Core API base, e.g. `http://localhost:8080/api/v1`. Set: live mode. Unset: stub mode. |
-| `VITE_DEV_AUTH` | `.env.api` | `1` shows the development sign-in (`dev:<name>` tokens). Never set it for a deployment. |
+| `VITE_DEV_AUTH` | `.env.api` | `1` shows the development sign-in (`dev:<name>` tokens) on the dev server. |
+| `VITE_DEV_AUTH_BUILD` | shell, at build time | `1` keeps the development sign-in in a built copy too (with `VITE_DEV_AUTH=1`). Off by default. Only for a demo deployment behind a password page: anyone who reaches it can sign in as any user, and the page says so in a banner. |
 
-Development sign-in is for local demos (Vite dev server only; disabled in built assets): the API accepts `dev:<name>` only with
+Development sign-in is for local demos (Vite dev server only; disabled in built assets unless `VITE_DEV_AUTH_BUILD=1` is set when building): the API accepts `dev:<name>` only with
 `DEV_AUTH=1` and `APP_ENV=development`, and refuses it otherwise. Production
 sign-in is OIDC: the API verifies provider tokens when `OIDC_ISSUER`,
 `OIDC_AUDIENCE` and `OIDC_JWKS_URL` are set, but the UI has no OIDC login yet.
 That needs the provider's issuer, a client id and a registered redirect URI,
 which the project does not have yet. With live mode on and `VITE_DEV_AUTH` unset, or in a built app, the sign-in page says so instead of offering dev sign-in.
+
+A demo build with development sign-in, for a deployment behind a password page:
+
+```sh
+VITE_API_URL=https://<host>/api/v1 VITE_DEV_AUTH_BUILD=1 npx vite build --mode api
+```
+
+The API there must also run with `DEV_AUTH=1` and `APP_ENV=development`, or it
+refuses the `dev:<name>` tokens.
 
 Stub mode: `npm run dev` (personas in the header). Live mode: start the API,
 then `npm run dev:api` and open http://localhost:5173.

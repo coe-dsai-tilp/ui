@@ -8,7 +8,10 @@ export const API = String(import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, ''
 export const live = API !== '';
 // Dev sign-in (unsigned dev:<name> tokens) only when the env file asks for it.
 // The API also refuses those tokens unless it runs with APP_ENV=development.
-export const devAuth = live && import.meta.env.DEV && import.meta.env.VITE_DEV_AUTH === '1';
+// A built copy has it only with VITE_DEV_AUTH_BUILD=1 too, for a demo deployment
+// that sits behind a password page; anyone who reaches it can sign in as anyone.
+export const devAuthInBuild = !import.meta.env.DEV && import.meta.env.VITE_DEV_AUTH_BUILD === '1';
+export const devAuth = live && (import.meta.env.DEV || devAuthInBuild) && import.meta.env.VITE_DEV_AUTH === '1';
 
 const TOKEN = 'api-token';
 const TIMEOUT_MS = 15000;

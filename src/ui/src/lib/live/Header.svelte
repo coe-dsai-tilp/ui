@@ -2,7 +2,7 @@
   // The header in live mode: the flows that talk to the API, and who is signed in.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
-  import { API } from '#lib/api/client.ts';
+  import { API, devAuth, devAuthInBuild } from '#lib/api/client.ts';
   import { activeUser, isStaff, session, signOut } from '#lib/api/session.svelte.ts';
 
   const links = $derived(
@@ -39,6 +39,9 @@
   </div>
   <p class="mt-2 text-sm">Live mode: data comes from the API at {API}.</p>
 </header>
+{#if devAuth && devAuthInBuild}
+  <p class="border-b border-gray-500 p-2 text-sm font-bold" role="note">Development sign-in is on in this build: anyone who opens this site can sign in as any user. Keep it behind a password page, for demos only.</p>
+{/if}
 {#if session.error}
   <p class="border-b border-gray-500 p-2 text-sm" role="alert">Could not load your account: {session.error}</p>
 {/if}
