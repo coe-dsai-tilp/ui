@@ -158,8 +158,10 @@ For focused UI-only verification, start the Vite dev server in API mode and run 
 A signed-in user sends the same bearer token as to the API; a visitor sends none,
 so each person finds only the lessons they may open. Results show the course, the
 run, the lesson, its kind and each matching place (pages, slide, sheet range, or a
-time in a video) with its snippet as plain text. An "Open" link to the run appears
-only when `read.allowed` is true. On any error nothing is shown; `core-unavailable`
+time in a video) with its snippet as plain text. "Open lesson" (the lesson page)
+and "Open" (the run) appear only when `read.allowed` is true. A signed-in user can
+pick one of their runs under "Search in", which sends `filter.run` with the run's
+short form; without it the body has no `run`. On any error nothing is shown; `core-unavailable`
 in particular shows no results at all.
 
 The search service sends no CORS headers, so in development the Vite dev server

@@ -45,7 +45,8 @@
         let done: Progress[] = [];
         if (signed && activeUser()) {
           const enrolments = await all<Enrolment>('/users/me/enrolments');
-          e = enrolments.find((x) => x.run.id === r.id && x.status === 'enrolled') ?? null;
+          // A completed or certified enrolment still has its progress to show.
+          e = enrolments.find((x) => x.run.id === r.id && x.status === 'enrolled') ?? enrolments.find((x) => x.run.id === r.id && ['completed', 'certified'].includes(x.status as string)) ?? null;
           if (e) done = await all<Progress>(`/enrolments/${encodeURIComponent(e.id)}/progress`);
         }
         if (!current()) return;
@@ -64,6 +65,12 @@
     return () => reads.invalidate();
   });
 
+  // A note belongs to the lesson it was about: moving to another lesson clears it.
+  $effect(() => {
+    void itemId;
+    note = failed = '';
+  });
+
   const at = $derived(items.findIndex((i) => i.item_id === itemId));
   const item = $derived(at >= 0 ? items[at] : null);
   const stateOf = $derived(progress.find((p) => p.item_id === itemId)?.state ?? 'not_started');
@@ -77,14 +84,17 @@
 
   async function mark(state: 'in_progress' | 'done') {
     if (!mine || !item) return;
+    // The lesson this mark is for. If the learner presses Next before the answer
+    // comes, the answer must not show on the next lesson.
+    const marked = item.item_id;
     busy = true;
     note = failed = '';
     try {
-      const p = await put<Progress>(`/enrolments/${encodeURIComponent(mine.id)}/progress/${encodeURIComponent(item.item_id)}`, { state });
-      progress = [...progress.filter((x) => x.item_id !== item.item_id), p];
-      note = state === 'done' ? 'Marked done.' : 'Marked in progress.';
+      const p = await put<Progress>(`/enrolments/${encodeURIComponent(mine.id)}/progress/${encodeURIComponent(marked)}`, { state });
+      progress = [...progress.filter((x) => x.item_id !== marked), p];
+      if (itemId === marked) note = state === 'done' ? 'Marked done.' : 'Marked in progress.';
     } catch (e) {
-      failed = message(e);
+      if (itemId === marked) failed = message(e);
     } finally {
       busy = false;
     }
@@ -118,15 +128,19 @@
         {:else}
           <p>This lesson is gated: only enrolled learners may read it, through the content edge. The edge is not connected to the UI yet, so it does not open from here.</p>
         {/if}
-        <p class="text-sm">Lesson titles and kinds come from the revision manifest, which no worker builds yet, so the item id is shown.</p>
+        {#if !item.title}<p class="text-sm">Lesson titles and kinds come from the revision manifest, which no worker builds yet, so the item id is shown.</p>{/if}
       </Box>
       {#if mine}
         <Box title="Your progress">
           <p>State: {stateOf.replaceAll('_', ' ')}.</p>
-          <div class="flex gap-2">
-            {#if stateOf === 'not_started'}<Button onclick={() => mark('in_progress')} disabled={busy}>Mark in progress</Button>{/if}
-            {#if stateOf !== 'done'}<Button onclick={() => mark('done')} disabled={busy}>Mark done</Button>{/if}
-          </div>
+          {#if mine.status === 'enrolled'}
+            <div class="flex gap-2">
+              {#if stateOf === 'not_started'}<Button onclick={() => mark('in_progress')} disabled={busy}>Mark in progress</Button>{/if}
+              {#if stateOf !== 'done'}<Button onclick={() => mark('done')} disabled={busy}>Mark done</Button>{/if}
+            </div>
+          {:else}
+            <p class="text-sm">You {(mine.status as string) === 'certified' ? 'completed this run and have its certificate' : 'completed this run'}.</p>
+          {/if}
           {#if note}<p class="text-sm" role="status">{note}</p>{/if}
           {#if failed}<p class="text-sm" role="alert">{failed}</p>{/if}
           <p class="text-sm"><a class="btn-ghost" href="/me/enrolments/{mine.id}">All progress in this run</a></p>

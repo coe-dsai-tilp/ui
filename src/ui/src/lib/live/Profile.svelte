@@ -24,11 +24,15 @@
   let errors: Record<string, string> = $state({});
   let saved: Record<string, string> = $state({});
 
-  function fill(u: Me) {
+  // Saving one box refills only that box, so a tick not saved yet in the other
+  // box stays as the user left it.
+  function fill(u: Me, part: 'all' | 'name' | 'access' = 'all') {
     me = u;
-    shown = u.display_name ?? '';
-    extraTime = !!u.meta?.extra_time;
-    textOnly = !!u.meta?.text_only;
+    if (part !== 'access') shown = u.display_name ?? '';
+    if (part !== 'name') {
+      extraTime = !!u.meta?.extra_time;
+      textOnly = !!u.meta?.text_only;
+    }
   }
 
   const reads = latestRead();
@@ -47,8 +51,11 @@
       if (current()) loading = false;
     }
   }
+  // Load again only when another user signs in: saving the name updates
+  // session.me, and that must not reload the form (it would drop unsaved ticks).
+  const uid = $derived(session.me?.id);
   $effect(() => {
-    if (!session.me?.id) return;
+    if (!uid) return;
     refresh();
     return () => reads.invalidate();
   });
@@ -60,7 +67,7 @@
     saved = {};
     try {
       const reply = await request<Me>('PATCH', '/users/me', { body: patch, ifMatch: etag, mergePatch: true });
-      fill(reply.data);
+      fill(reply.data, box === 'name' || box === 'access' ? box : 'all');
       etag = reply.etag;
       // The header shows the display name, so keep the session in step.
       if (session.me) session.me = { ...session.me, display_name: reply.data.display_name, meta: reply.data.meta };

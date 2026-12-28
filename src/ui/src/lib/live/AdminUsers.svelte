@@ -21,11 +21,19 @@
   let reason = $state('');
   let name = $state('');
   let why = $state('');
+  // The email the shown user was found for. Typing another email hides that user,
+  // so an action never goes to someone found for an earlier email.
+  let foundFor = $state('');
+  $effect(() => {
+    if (user && email.trim() !== foundFor) user = null;
+  });
 
   async function find() {
     errors = {};
     note = '';
     user = null;
+    // Text typed for the previous user is not carried over to the next one.
+    reason = name = why = '';
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
       errors = { email: 'Enter the exact email address.' };
       return;
@@ -34,6 +42,7 @@
     try {
       const hit = await post<{ id: string }>('/users/search', { email: email.trim() });
       user = await get<Other>(`/users/${encodeURIComponent(hit.id)}`);
+      foundFor = email.trim();
     } catch (e) {
       errors = { email: e instanceof ApiError && e.status === 404 ? 'No user has that email.' : (fieldErrors(e).email ?? message(e)) };
     } finally {

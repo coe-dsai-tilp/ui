@@ -43,12 +43,21 @@
   let roleNames: string[] = $state([]);
   let email = $state('');
   let found: { id: string; name: string | null } | null = $state(null);
+  // The email the user was found for. When the email box changes, that user is
+  // no longer the one meant, so Grant needs Find again.
+  let foundFor = $state('');
+  $effect(() => {
+    if (found && email.trim() !== foundFor) found = null;
+  });
   let role = $state('');
   let grantType = $state('run');
   let grantId = $state('');
   let busy = $state(false);
   let errors: Record<string, string> = $state({});
   let note = $state('');
+
+  // A grant that is not active yet because it starts later has not ended.
+  const later = (g: Grant) => !g.active && new Date(g.valid_from).getTime() > Date.now() && (!g.valid_to || new Date(g.valid_to).getTime() > Date.now());
 
   // Ending a grant.
   let reason = $state('');
@@ -114,6 +123,7 @@
     try {
       const u = await post<{ id: string; name: string | null }>('/users/search', { email: email.trim() });
       found = u;
+      foundFor = email.trim();
       names = { ...names, [u.id]: u.name ?? email.trim() };
     } catch (e) {
       errors = { email: e instanceof ApiError && e.status === 404 ? 'No user has that email.' : (fieldErrors(e).email ?? message(e)) };
@@ -125,7 +135,8 @@
   async function grant() {
     errors = {};
     note = '';
-    if (!found) {
+    if (!found || email.trim() !== foundFor) {
+      found = null;
       errors = { email: 'Find a user first.' };
       return;
     }
@@ -177,7 +188,7 @@
     <Box title="Grant a role">
       <Input label="User's exact email" type="email" bind:value={email} error={errors.email} placeholder="author@students.example.ac.in" />
       <Button onclick={search} disabled={busy}>Find</Button>
-      {#if found}<p>Selected: {found.name ?? email}</p>{/if}
+      {#if found}<p>Selected: {found.name ?? foundFor}</p>{/if}
       <Select label="Role" options={roleNames} bind:value={role} />
       <Select label="Scope" options={TYPES} bind:value={grantType} />
       {#if grantType !== 'platform'}<Input label={scopeHint[grantType]} bind:value={grantId} error={errors.scope} />{:else if errors.scope}<p class="text-sm font-bold">Error: {errors.scope}</p>{/if}
@@ -203,7 +214,15 @@
           {#each grants as g (g.id)}
             <tr>
               <td class="break-all">{who(g.user)}</td><td>{g.role}</td><td>{g.scope.type}{g.scope.short ? ` ${g.scope.short}` : ''}</td><td>{g.valid_from}</td>
-              <td>{#if !g.active}{g.valid_to ?? 'ended'}{:else}<Button onclick={() => end(g)} disabled={ending === g.id}>End</Button>{/if}</td>
+              <td>
+                {#if g.active || later(g)}
+                  <div class="flex flex-wrap items-center gap-2">
+                    {#if later(g)}<span>Starts later</span>{/if}
+                    {#if g.valid_to}<span>{g.valid_to}</span>{/if}
+                    <Button onclick={() => end(g)} disabled={ending === g.id}>End</Button>
+                  </div>
+                {:else}{g.valid_to ?? 'ended'}{/if}
+              </td>
             </tr>
           {:else}
             <tr><td colspan="5">No grants at this scope.</td></tr>

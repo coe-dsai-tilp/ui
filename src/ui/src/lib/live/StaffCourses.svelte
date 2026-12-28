@@ -13,7 +13,7 @@
   import Input from '#lib/components/Input.svelte';
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { all, fieldErrors, latestRead, message, post, request } from '#lib/api/client.ts';
+  import { ApiError, all, fieldErrors, latestRead, message, post, request } from '#lib/api/client.ts';
   import { session } from '#lib/api/session.svelte.ts';
   import type { Course, Org, Run } from '#lib/api/schema.ts';
 
@@ -37,6 +37,10 @@
   let mode: 'edit' | 'run' = $state('edit');
   let editTitle = $state('');
   let editSummary = $state('');
+  // The ETag of the course as the edit form showed it. Saving sends this one, so
+  // a change made by someone else after the form opened gives 412, not an undo.
+  let editEtag: string | null = $state(null);
+  let opening = $state(false);
   let runName = $state('');
   let rowErrors: Record<string, string> = $state({});
   let made: Run | null = $state(null);
@@ -91,27 +95,51 @@
     }
   }
 
-  function start(c: Course, m: 'edit' | 'run') {
+  async function start(c: Course, m: 'edit' | 'run') {
     open = c.id;
     mode = m;
     rowErrors = {};
     made = null;
     editTitle = c.title;
     editSummary = c.summary ?? '';
+    editEtag = null;
     runName = '';
+    if (m !== 'edit') return;
+    // Read the course now, so the form shows the current version and keeps its ETag.
+    opening = true;
+    try {
+      const cur = await request<Course>('GET', `/courses/${encodeURIComponent(c.slug)}`);
+      if (open !== c.id || mode !== 'edit') return;
+      // Take the current values, but never over what the user has typed meanwhile.
+      if (editTitle === c.title) editTitle = cur.data.title;
+      if (editSummary === (c.summary ?? '')) editSummary = cur.data.summary ?? '';
+      editEtag = cur.etag;
+      courses = courses.map((x) => (x.id === c.id ? { ...x, ...cur.data } : x));
+    } catch (e) {
+      rowErrors = { form: message(e) };
+    } finally {
+      opening = false;
+    }
   }
 
   async function saveCourse(c: Course) {
     rowErrors = {};
     busy = true;
     try {
-      const cur = await request<Course>('GET', `/courses/${encodeURIComponent(c.slug)}`);
-      const reply = await request<Course>('PATCH', `/courses/${encodeURIComponent(c.slug)}`, { body: { title: editTitle.trim(), summary: editSummary.trim() }, ifMatch: cur.etag ?? undefined, mergePatch: true });
+      if (!editEtag) {
+        rowErrors = { form: 'The course is still loading. Try again in a moment.' };
+        return;
+      }
+      const reply = await request<Course>('PATCH', `/courses/${encodeURIComponent(c.slug)}`, { body: { title: editTitle.trim(), summary: editSummary.trim() }, ifMatch: editEtag, mergePatch: true });
       courses = courses.map((x) => (x.id === c.id ? { ...x, ...reply.data } : x));
       open = '';
     } catch (e) {
-      const f = fieldErrors(e);
-      rowErrors = Object.keys(f).length ? f : { form: message(e) };
+      if (e instanceof ApiError && e.status === 412) {
+        rowErrors = { form: 'Someone changed this course after you opened it. Open Edit again to see the current version, then save.' };
+      } else {
+        const f = fieldErrors(e);
+        rowErrors = Object.keys(f).length ? f : { form: message(e) };
+      }
     } finally {
       busy = false;
     }
@@ -160,7 +188,7 @@
               {#if mode === 'edit'}
                 <Input label="Title" bind:value={editTitle} error={rowErrors.title} />
                 <Input label="Summary" bind:value={editSummary} error={rowErrors.summary} />
-                <div class="flex gap-2"><Button onclick={() => saveCourse(c)} disabled={busy}>Save</Button><Button onclick={() => (open = '')}>Cancel</Button></div>
+                <div class="flex gap-2"><Button onclick={() => saveCourse(c)} disabled={busy || opening}>Save</Button><Button onclick={() => (open = '')}>Cancel</Button></div>
               {:else}
                 <Input label="Run name" bind:value={runName} error={rowErrors.name} />
                 <p class="text-sm">The run starts as a draft and closed. Set its dates and access on its page, then submit it for approval.</p>

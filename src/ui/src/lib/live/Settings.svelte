@@ -55,9 +55,18 @@
     errors = { ...errors, [key]: '' };
     saved = {};
     try {
-      // The list has no ETags, so read this setting first. The API still refuses
-      // the write if someone changes it between this read and the PUT.
+      // The list has no ETags, so read this setting first and check that it is
+      // still the version on screen (its updated_at). If someone changed it since
+      // the page loaded, show theirs instead of writing over it. The API still
+      // refuses the write (412) if it changes between this read and the PUT.
       const cur = await request<Setting>('GET', `/settings/${encodeURIComponent(key)}`);
+      const onScreen = list.find((s) => s.key === key);
+      if (onScreen && cur.data.updated_at !== onScreen.updated_at) {
+        list = list.map((s) => (s.key === key ? cur.data : s));
+        text = { ...text, [key]: show(cur.data.value) };
+        errors = { ...errors, [key]: 'Someone changed this setting after the page loaded. Its current value is shown now: check it and save again.' };
+        return;
+      }
       const reply = await request<Setting>('PUT', `/settings/${encodeURIComponent(key)}`, { body: { value }, ifMatch: cur.etag ?? undefined });
       list = list.map((s) => (s.key === key ? reply.data : s));
       text = { ...text, [key]: show(reply.data.value) };

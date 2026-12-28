@@ -12,6 +12,11 @@
   const who = $derived(names(grants.map((g) => g.user.id)));
   let email = $state('');
   let found = $state<{ id: string; name: string | null }>();
+  // The email the user was found for: a different email needs Find again.
+  let foundFor = $state('');
+  $effect(() => {
+    if (found && email.trim() !== foundFor) found = undefined;
+  });
   let role = $state('author');
   let scope = $state('course a3f');
   let reason = $state('');
@@ -38,6 +43,7 @@
     if (errors.email) return say(`422 validation: ${errors.email}`);
     const u = Object.values(db.users).find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
     found = u && { id: u.id, name: u.legal_name };
+    foundFor = email.trim();
     // The search is audited as user.read (api.md 5.1, audit K5).
     audit('user.read', u ? u.id : null, { endpoint: 'POST /users/search', found: !!u });
     if (!u) errors = { email: 'No user has that email.' };
@@ -45,7 +51,8 @@
   }
   // POST /role-grants
   function grant() {
-    if (!found) {
+    if (!found || email.trim() !== foundFor) {
+      found = undefined;
       errors = { email: 'Find a user first.' };
       return say('Find a user first.');
     }
@@ -74,7 +81,7 @@
       <Box title="Grant a role">
         <Input label="User's exact email" type="email" bind:value={email} error={errors.email} placeholder="author@students.example.ac.in" />
         <Button onclick={search}>Find</Button>
-        {#if found}<p>Selected: {found.name}</p>{/if}
+        {#if found}<p>Selected: {found.name ?? foundFor}</p>{/if}
         <Select label="Role" options={roles} bind:value={role} />
         <Select label="Scope" options={scopes} bind:value={scope} />
         {#if role === 'learner'}<p class="text-sm">A learner grant enrols the user in the run, outside the window and capacity. It is audited.</p>{/if}
