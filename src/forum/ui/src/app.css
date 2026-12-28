@@ -1,0 +1,311 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+/*
+  Base design: one theme for every screen.
+  Neutral base, Thapar red only as an accent (logo, main button, links,
+  active tab). Use these names (bg-brand, text-muted, border-line ...)
+  instead of raw colours, so a change here changes every screen.
+*/
+@theme {
+  --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-brand: #a8282a;
+  --color-brand-dark: #86201f;
+  --color-brand-soft: #fbeded;
+
+  --color-ink: #1f2328;
+  --color-muted: #57606a;
+  --color-page: #f4f5f7;
+  --color-card: #ffffff;
+  --color-line: #e5e7eb;
+  --color-field: #d0d7de;
+
+  --color-ok: #1a7f37;
+  --color-ok-soft: #dafbe1;
+  --color-warn: #9a6700;
+  --color-warn-soft: #fff8c5;
+  --color-quiet-soft: #eef0f2;
+
+  --color-maroon: #7a1e21;
+  --color-maroon-deep: #4a1012;
+  --color-gold: #d4a82a;
+  --color-charcoal: #343a40;
+
+  --shadow-card: 0 1px 2px rgba(31, 35, 40, 0.04), 0 1px 3px rgba(31, 35, 40, 0.06);
+  --shadow-lift: 0 4px 12px rgba(31, 35, 40, 0.08), 0 2px 4px rgba(31, 35, 40, 0.04);
+
+  --radius-field: 8px;
+  --radius-card: 12px;
+}
+
+@layer components {
+  /* Links that act as buttons: the main step (maroon) and a side step (outline). */
+  .btn-main,
+  .btn-ghost {
+    @apply inline-flex min-h-10 items-center justify-center rounded-field px-4 text-sm font-semibold no-underline transition-colors;
+  }
+  .btn-main {
+    @apply bg-maroon text-white hover:bg-maroon-deep hover:text-white;
+  }
+  .btn-ghost {
+    @apply border border-field bg-card text-ink hover:border-maroon hover:text-maroon;
+  }
+}
+
+@layer base {
+  html {
+    @apply bg-page;
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-page font-sans text-[15px] leading-normal text-ink antialiased;
+  }
+  h1, h2, h3 {
+    @apply text-ink;
+  }
+  a {
+    @apply text-brand underline-offset-2 hover:text-brand-dark;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
+  }
+  a.underline {
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in srgb, var(--color-brand) 40%, transparent);
+    text-underline-offset: 3px;
+  }
+  a.underline:hover {
+    text-decoration-color: currentColor;
+  }
+  li::marker {
+    color: var(--color-brand);
+  }
+  ::selection {
+    background: var(--color-brand-soft);
+  }
+  /* Maroon areas (header and page band): white text and links. */
+  .on-maroon,
+  .on-maroon h1,
+  .on-maroon h2,
+  .on-maroon a,
+  .on-maroon a:hover {
+    color: #fff;
+  }
+  .on-maroon a.underline {
+    text-decoration-color: rgb(255 255 255 / 0.45);
+  }
+  .on-maroon a.underline:hover {
+    text-decoration-color: #fff;
+  }
+  code {
+    @apply rounded bg-quiet-soft px-1 text-[0.9em];
+  }
+}
+
+/* Inside cards: lists become rows, key and value lists get labels. Outside the layers, so they win over list-disc and pl-5. */
+.card ul {
+  @apply m-0 list-none p-0;
+}
+.card ul > li {
+  @apply border-t border-line py-2.5;
+}
+.card ul > li:first-child {
+  @apply border-t-0 pt-0;
+}
+.card ul > li:last-child {
+  @apply pb-0;
+}
+.card dl {
+  @apply gap-y-2;
+}
+.card dt {
+  @apply text-[13px] text-muted;
+}
+.card dd {
+  @apply font-medium text-ink;
+}
+
+progress {
+  appearance: none;
+  width: 100%;
+  max-width: 28rem;
+  height: 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-quiet-soft);
+}
+progress::-webkit-progress-bar {
+  background: var(--color-quiet-soft);
+}
+progress::-webkit-progress-value {
+  background: var(--color-gold);
+  border-radius: 999px;
+}
+progress::-moz-progress-bar {
+  background: var(--color-gold);
+  border-radius: 999px;
+}
+
+/* Tables on phones: each row becomes a small card, each cell shows its column name (set by Table). */
+@media (max-width: 639px) {
+  .stack table,
+  .stack tbody,
+  .stack tr,
+  .stack td {
+    display: block;
+    width: 100%;
+  }
+  .stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .stack tr {
+    border-top: 1px solid var(--color-line);
+    padding: 0.5rem 0;
+  }
+  .stack tr:first-child {
+    border-top: 0;
+  }
+  .stack td {
+    border: 0 !important;
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    gap: 0.75rem;
+    padding: 0.3rem 0.75rem !important;
+  }
+  .stack td:nth-child(1)::before {
+    content: var(--l1, "");
+  }
+  .stack td:nth-child(2)::before {
+    content: var(--l2, "");
+  }
+  .stack td:nth-child(3)::before {
+    content: var(--l3, "");
+  }
+  .stack td:nth-child(4)::before {
+    content: var(--l4, "");
+  }
+  .stack td:nth-child(5)::before {
+    content: var(--l5, "");
+  }
+  .stack td:nth-child(6)::before {
+    content: var(--l6, "");
+  }
+  .stack td:nth-child(7)::before {
+    content: var(--l7, "");
+  }
+  .stack td:nth-child(8)::before {
+    content: var(--l8, "");
+  }
+  .stack td > span {
+    justify-self: start;
+  }
+  .stack td::before {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--color-muted);
+  }
+}
+
+/* Run actions on phones: stuck above the tab bar, so Approve or Submit is one tap away. */
+@media (max-width: 767px) {
+  .sticky-actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(3.5rem + env(safe-area-inset-bottom));
+    z-index: 10;
+    padding: 0.75rem 1rem;
+    background: var(--color-card);
+    border-top: 1px solid var(--color-line);
+    box-shadow: 0 -6px 16px rgb(0 0 0 / 0.06);
+  }
+  .sticky-actions > * {
+    flex: 1;
+  }
+  body:has(.sticky-actions) main {
+    padding-bottom: 11rem;
+  }
+}
+
+/* Creator and admin pages on a desktop: the main menu becomes a side menu. */
+@media (min-width: 768px) {
+  .with-side header > div:first-child,
+  .with-side header > div:not(:first-child) > *,
+  .with-side footer > div {
+    max-width: none;
+  }
+  .with-side nav[aria-label='Main'] {
+    position: fixed;
+    left: 0;
+    top: var(--head-h);
+    max-height: calc(100vh - var(--head-h));
+    width: 14rem;
+    margin: 0;
+    padding: 1rem 0.75rem;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.75rem;
+    overflow-y: auto;
+    border-top: 0;
+    background: transparent;
+    z-index: 5;
+  }
+  /* The side menu's panel: drawn apart from the menu and never in the way of a click. */
+  .with-side::before {
+    content: '';
+    position: fixed;
+    left: 0;
+    top: var(--head-h);
+    bottom: 0;
+    width: 14rem;
+    background: var(--color-card);
+    border-right: 1px solid var(--color-line);
+    pointer-events: none;
+    z-index: 4;
+  }
+  .with-side nav[aria-label='Main'] > div {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.125rem;
+  }
+  .with-side nav[aria-label='Main'] a {
+    display: block;
+    padding: 0.5rem 0.75rem;
+    border: 0;
+    border-radius: 0.5rem;
+  }
+  .with-side nav[aria-label='Main'] a[aria-current='page'] {
+    background: var(--color-brand-soft);
+  }
+  .with-side nav[aria-label='Main'] > div > span {
+    padding: 0 0.75rem;
+  }
+  .with-side main {
+    margin-left: 14rem;
+    margin-right: 0;
+    max-width: none;
+    width: auto;
+    align-self: stretch;
+  }
+  .with-side footer {
+    padding-left: 14rem;
+  }
+  .with-side .title-band {
+    margin-left: -1.5rem;
+    width: calc(100% + 3rem);
+    margin-top: -1.5rem;
+  }
+  .with-side .title-inner {
+    max-width: none;
+  }
+}
