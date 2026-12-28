@@ -1,5 +1,6 @@
 <script lang="ts">
   import Page from '#lib/components/Page.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
   import Input from '#lib/components/Input.svelte';
@@ -57,7 +58,7 @@
         {#each list as r (r.id)}
           <tr>
             <td><a class="underline" href="/staff/runs/{r.id}">{r.name}</a></td>
-            <td>{r.course.title}</td><td>{r.short}</td><td>{r.status}</td><td>{r.access_mode}</td><td>{r.current_rev ?? '-'}</td>
+            <td>{r.course.title}</td><td>{r.short}</td><td><StatusBadge status={r.status} /></td><td>{r.access_mode}</td><td>{r.current_rev ?? '-'}</td>
           </tr>
         {:else}
           <tr><td colspan="6">No run has that status.</td></tr>
@@ -68,7 +69,7 @@
       <Box title="New run of Data literacy">
         <Input label="Name" bind:value={name} error={nameError} />
         <Select label="Copy repository from (optional)" options={['', ...db.runs.map((r) => r.short)]} bind:value={forkOf} />
-        <Button onclick={create}>Create draft</Button>
+        <Button variant="primary" onclick={create}>Create draft</Button>
         <p class="text-sm">You become its author and course moderator.</p>
       </Box>
     {/if}

@@ -22,7 +22,16 @@
       say(`422 validation: ${key} needs a JSON value.`);
     }
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveSettings from '#lib/live/Settings.svelte';
 </script>
+
+{#if live}
+  <LiveSettings />
+{:else}
+
 
 <Page title="Platform settings" scenarios="02, 04a">
   <Guard need="setting.update">
@@ -34,3 +43,4 @@
     {/each}
   </Guard>
 </Page>
+{/if}

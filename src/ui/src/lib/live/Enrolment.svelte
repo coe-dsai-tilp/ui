@@ -99,13 +99,13 @@
   <Page title="Progress"><p role="alert">{error}</p></Page>
 {:else}
   <Page title="Progress: {e.run.name}" scenarios="05, 06">
-    <p>Status <strong>{e.status}</strong>. {done} of {items.length} items done. <a class="underline" href="/runs/{e.run.id}">Open the run</a></p>
+    <p>Status <strong>{e.status}</strong>. {done} of {items.length} items done. <a class="btn-main" href="/runs/{e.run.id}">Open the run</a></p>
     <progress max={items.length} value={done} aria-label="Items done"></progress>
     <Box title="Items">
       <ul class="space-y-1">
         {#each items as i (i.item_id)}
           <li class="flex flex-wrap items-center gap-2">
-            <span>{i.title || i.item_id}: {stateOf(i.item_id).replace('_', ' ')}</span>
+            <span><a class="underline" href="/runs/{e.run.id}/items/{i.item_id}">{i.title || i.item_id}</a>: {stateOf(i.item_id).replace('_', ' ')}</span>
             {#if e.status === 'enrolled' && stateOf(i.item_id) !== 'done'}
               <Button onclick={() => markDone(i.item_id)} disabled={busy || !canMark(i)}>Mark {i.title || i.item_id} done</Button>
               {#if !canMark(i)}<span class="text-sm">{unavailable(i)}</span>{/if}
@@ -119,7 +119,7 @@
       <Box title="Mark this run complete">
         <p class="text-sm">You can mark it complete even with items unfinished.</p>
         {#if done < items.length}<Check label="Also mark the {items.length - done} unfinished items done" bind:checked={markAll} />{/if}
-        <Button onclick={complete} disabled={busy}>Mark complete</Button>
+        <Button variant="primary" onclick={complete} disabled={busy}>Mark complete</Button>
       </Box>
     {/if}
     <Box title="Certificate">

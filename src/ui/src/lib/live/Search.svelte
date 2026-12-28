@@ -57,11 +57,11 @@
 <Page title="Search lessons">
   <p class="text-sm">Searches inside lessons. You are searching as <strong>{who}</strong>, so you find only the lessons you may open.</p>
   {#if mockSearch}
-    <p class="border border-gray-500 p-2 text-sm" role="note">Sample results: these are made up in the format of the search service, not real search results.</p>
+    <p class="rounded-field border border-line bg-warn-soft px-3 py-2 text-sm text-warn" role="note">Sample results: these are made up in the format of the search service, not real search results.</p>
   {/if}
   <form class="space-y-2" onsubmit={run} role="search">
     <Input label="Question" type="search" maxlength={MAX_QUESTION} error={fieldError} bind:value={q} />
-    <button type="submit" class="border border-gray-700 bg-gray-200 px-3 py-1 disabled:opacity-50" disabled={loading}>Search</button>
+    <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-field border border-maroon bg-maroon px-5 text-[15px] font-semibold text-white hover:bg-maroon-deep disabled:cursor-not-allowed disabled:opacity-50" disabled={loading}>Search</button>
   </form>
 
   {#if loading}

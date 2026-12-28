@@ -29,7 +29,16 @@
     if (u) u.meta = { ...u.meta, extra_time: extraTime, text_only: textOnly };
     say('200 saved.');
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveProfile from '#lib/live/Profile.svelte';
 </script>
+
+{#if live}
+  <LiveProfile />
+{:else}
+
 
 <Page title="Profile" scenarios="02, 06, 10">
   {#if me()}
@@ -61,3 +70,4 @@
     </Box>
   {/if}
 </Page>
+{/if}

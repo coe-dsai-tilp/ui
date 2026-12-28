@@ -42,7 +42,7 @@
     <Button onclick={() => go('asha')} disabled={busy}>asha (a learner)</Button>
   </div>
   <Input label="Or another name" bind:value={name} error={nameError} autocomplete="off" />
-  <Button onclick={() => go(name.trim())} disabled={busy}>Sign in</Button>
+  <Button variant="primary" onclick={() => go(name.trim())} disabled={busy}>Sign in</Button>
   {#if session.error}<p role="alert">{session.error}</p>{/if}
   {/if}
 </Page>

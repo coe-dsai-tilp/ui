@@ -7,7 +7,16 @@
 
   // GET /users/me/notices, newest first. Kinds: consent, run, account, incident, forum.
   const list = $derived(db.notices[ui.persona] ?? []);
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveNotices from '#lib/live/Notices.svelte';
 </script>
+
+{#if live}
+  <LiveNotices />
+{:else}
+
 
 <Page title="Notices" scenarios="09, 12">
   {#each list as n (n.id)}
@@ -22,3 +31,4 @@
     <p>No notices.</p>
   {/each}
 </Page>
+{/if}

@@ -73,25 +73,25 @@
         <dt>Access</dt><dd>{run.access_mode}{run.access_audience ? `, ${run.access_audience}` : ''}</dd>
       </dl>
       {#if mine}
-        <p>You are {mine.status}. <a class="underline" href="/me/enrolments/{mine.id}">See progress</a></p>
+        <p>You are {mine.status}. <a class="btn-main" href="/me/enrolments/{mine.id}">See progress</a></p>
       {:else if !session.me}
-        <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+        <p><a class="btn-main" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
       {:else if !activeUser()}
         <p>Learning is unavailable for this account.</p>
       {:else if !onboarded()}
-        <p><a class="underline" href="/onboarding">Finish on-boarding</a> before you enrol.</p>
+        <p><a class="btn-main" href="/onboarding">Finish on-boarding</a> before you enrol.</p>
       {:else if ['scheduled', 'enrolling', 'running'].includes(run.status)}
-        <p><a class="underline" href="/runs/{run.id}/enrol">Enrol in this run</a></p>
+        <p><a class="btn-main" href="/runs/{run.id}/enrol">Enrol in this run</a></p>
       {:else}
         <p>This run is not taking enrolments ({run.status}).</p>
       {/if}
-      {#if mayManage(run)}<p><a class="underline" href="/staff/runs/{run.id}">Manage this run</a></p>{/if}
+      {#if mayManage(run)}<p><a class="btn-main" href="/staff/runs/{run.id}">Manage this run</a></p>{/if}
     </Box>
     <Box title="Items">
       {#if items.length}
         <ul class="space-y-1">
           {#each items as i (i.item_id)}
-            <li>{i.title || i.item_id} <span class="text-sm text-gray-600">({i.kind || 'item'}; {why(i)})</span></li>
+            <li><a class="underline" href="/runs/{run.id}/items/{i.item_id}">{i.title || i.item_id}</a> <span class="text-sm text-muted">({i.kind || 'item'}; {why(i)})</span></li>
           {/each}
         </ul>
         <p class="text-sm">Item titles come from the revision manifest, which no worker builds yet, so the item id is shown.</p>

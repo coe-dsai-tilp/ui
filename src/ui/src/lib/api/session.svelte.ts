@@ -7,6 +7,9 @@ import type { UserNext } from './pending.ts';
 
 // The permissions of the run actions (api.md 5.4); holding any opens the staff run pages.
 export const STAFF = ['run.write', 'run.submit', 'run.approve', 'run.reject', 'run.create', 'run.takedown', 'run.restore'] as const;
+// The permissions that open the admin and staff pages: settings, the audit log,
+// role grants, users, courses and question banks.
+export const ADMIN = ['setting.update', 'audit.read', 'role.read', 'user.read', 'course.create', 'course.update', 'qb.write'] as const;
 
 type Held = { permission: string; scope: { type: string; id: string | null } };
 
@@ -20,7 +23,9 @@ export const session = $state({
 export const signedIn = () => !!session.me;
 export const onboarded = () => !!session.me?.onboarding.finished;
 export const activeUser = () => session.me?.status === 'active';
-export const isStaff = () => activeUser() && session.held.length > 0;
+export const isStaff = () => activeUser() && session.held.some((h) => (STAFF as readonly string[]).includes(h.permission));
+// Held at any scope. Only for showing links; the API checks the scope.
+export const holds = (permission: string) => activeUser() && session.held.some((h) => h.permission === permission);
 // Scope matching is only an affordance; API permission checks remain authoritative.
 export const may = (permission: string, run: Pick<RunSummary, 'id' | 'course' | 'org'>) =>
   activeUser() && session.held.some((h) => h.permission === permission && (
@@ -47,7 +52,7 @@ export async function load(): Promise<boolean> {
   try {
     const me = await get<User & Partial<UserNext>>('/users/me');
     if (!current()) return false;
-    const p = await get<{ items: Held[] }>(`/users/me/permissions?names=${STAFF.join(',')}`);
+    const p = await get<{ items: Held[] }>(`/users/me/permissions?names=${[...STAFF, ...ADMIN].join(',')}`);
     if (!current()) return false;
     // Publish user and permissions together, never from different requests.
     session.me = me;

@@ -72,11 +72,11 @@
 {:else}
   <Page title="Enrol: {run.name}" scenarios="01, 03, 13">
     {#if !session.me}
-      <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+      <p><a class="btn-main" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
     {:else if !activeUser()}
       <p>Learning is unavailable for this account.</p>
     {:else if !onboarded()}
-      <p>Finish on-boarding before you enrol. <a class="underline" href="/onboarding?next=/runs/{run.id}/enrol">Complete on-boarding</a></p>
+      <p>Finish on-boarding before you enrol. <a class="btn-main" href="/onboarding?next=/runs/{run.id}/enrol">Complete on-boarding</a></p>
     {:else}
       <Box title="You are enrolling in">
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 text-sm">
@@ -90,8 +90,8 @@
       </Box>
       {#if session.me.is_minor}<p>You are under 18. Messages to your guardian are not built in the API yet.</p>{/if}
       <div class="flex flex-wrap items-center gap-3">
-        <Button onclick={accept} disabled={busy}>Enrol</Button>
-        <a class="underline" href="/runs/{run.id}">Back to the run</a>
+        <Button variant="primary" onclick={accept} disabled={busy}>Enrol</Button>
+        <a class="btn-ghost" href="/runs/{run.id}">Back to the run</a>
       </div>
     {/if}
   </Page>

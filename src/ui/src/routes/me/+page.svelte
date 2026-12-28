@@ -1,5 +1,6 @@
 <script lang="ts">
   import Page from '#lib/components/Page.svelte';
+  import Progress from '#lib/components/Progress.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
   import Table from '#lib/components/Table.svelte';
@@ -38,7 +39,7 @@
   {#if unread.length}
     <Box title="Needs your attention">
       <ul class="list-disc pl-5">{#each unread as n (n.id)}<li>{n.kind}: {n.text}</li>{/each}</ul>
-      <a class="underline" href="/me/notices">All notices</a>
+      <a class="btn-ghost" href="/me/notices">All notices</a>
     </Box>
   {/if}
   {#each lists as [title, list] (title)}
@@ -49,17 +50,17 @@
             <tr>
               <td>{runOf(e) && canSeeRun(runOf(e)!) ? runOf(e)?.course.title : 'Unavailable run'}</td>
               <td>{#if runOf(e) && canSeeRun(runOf(e)!)}<a class="underline" href="/me/enrolments/{e.id}">{e.run.name}</a>{:else}Not available{/if}</td>
-              <td>{e.progress_summary.done} of {e.progress_summary.total} done</td>
+              <td>{e.progress_summary.done} of {e.progress_summary.total} done<Progress done={e.progress_summary.done} total={e.progress_summary.total} /></td>
               <td>
                 {#if e.status === 'enrolled' && runOf(e) && canSeeRun(runOf(e)!)}
-                  <div class="flex gap-2"><a class="underline" href="/runs/{e.run.id}">Continue</a><Button onclick={() => withdrawEnrolment(e)}>Withdraw</Button></div>
-                {:else if runOf(e) && canSeeRun(runOf(e)!)}<a class="underline" href="/runs/{e.run.id}">Open run</a>{/if}
+                  <div class="flex gap-2"><a class="btn-main" href="/runs/{e.run.id}">Continue</a><Button onclick={() => withdrawEnrolment(e)}>Withdraw</Button></div>
+                {:else if runOf(e) && canSeeRun(runOf(e)!)}<a class="btn-main" href="/runs/{e.run.id}">Open run</a>{/if}
               </td>
             </tr>
           {/each}
         </Table>
       {:else if title === 'Current'}
-        <p>No current runs. <a class="underline" href="/">Browse the catalogue</a></p>
+        <p>No current runs. <a class="btn-main" href="/">Browse the catalogue</a></p>
       {:else}
         <p class="text-sm">None.</p>
       {/if}

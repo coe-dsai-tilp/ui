@@ -200,16 +200,16 @@ def main(p):
     check("saving again after the reload works", lambda: expect(pg.get_by_label("Capacity (empty for no limit)")).to_have_value("7"))
     other.close()
 
-    # Every one of the ten connected screens shows, not "Not connected" (as the moderator).
+    # Every connected screen shows, not "Not connected" (learner screens, then the moderator's).
     enr = api(N["ea"], "GET", "/users/me/enrolments")["items"][0]["id"]
     sign_out(); sign_in(N["ea"])
-    for path in ["/", "/signin", "/onboarding", "/courses/python-basics", f"/runs/{PY}", f"/runs/{PY}/enrol", "/me", f"/me/enrolments/{enr}"]:
+    for path in ["/", "/signin", "/onboarding", "/courses/python-basics", f"/runs/{PY}", f"/runs/{PY}/enrol", "/me", f"/me/enrolments/{enr}", "/me/notices", "/me/profile", "/me/privacy"]:
         pg.goto(BASE + path)
         check(f"{path} is connected in live mode", lambda: (expect(pg.locator("main")).not_to_contain_text("Loading"), expect(h1()).not_to_have_text("Not connected in live mode"), expect(h1()).not_to_have_text(re.compile("^40[134]"))))
     sign_out(); sign_in(N["mod"])
-    for path in ["/staff/runs", f"/staff/runs/{DRAFT}"]:
+    for path in ["/staff/runs", f"/staff/runs/{DRAFT}", f"/staff/runs/{DRAFT}/revisions"]:
         pg.goto(BASE + path)
-        check(f"{path} is connected in live mode", lambda: (expect(h1()).not_to_have_text("Not connected in live mode"), expect(h1()).to_have_text(re.compile("^(Staff: runs|Manage: )"))))
+        check(f"{path} is connected in live mode", lambda: (expect(h1()).not_to_have_text("Not connected in live mode"), expect(h1()).to_have_text(re.compile("^(Staff: runs|Manage: |Revisions: )"))))
 
     # 401 in the middle of a session: the token stops working without a reload.
     sign_out(); sign_in(N["ea"])
@@ -230,7 +230,7 @@ def main(p):
     check("the user can sign in again after the 401", lambda: (expect(h1()).to_have_text("My learning"), expect(pg.get_by_role("alert")).to_have_count(0)))
 
     # Out-of-scope screens say they are not connected, instead of stub data.
-    for path in ["/me/privacy", "/admin/users", "/staff/courses", "/me/notices"]:
+    for path in ["/admin/incidents", "/verify"]:
         pg.goto(BASE + path)
         check(f"{path} is not connected in live mode", lambda: expect(h1()).to_have_text("Not connected in live mode"))
     pg.goto(BASE + "/no/such/page")

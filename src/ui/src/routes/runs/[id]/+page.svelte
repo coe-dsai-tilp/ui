@@ -36,17 +36,17 @@
         <dt>Access</dt><dd>{run.access_mode}{run.access_audience ? `, ${run.access_audience}` : ''}</dd>
       </dl>
       {#if isEnrolled(run.id)}
-        <p>You are enrolled. <a class="underline" href="/me/enrolments/{enrolmentFor(run.id)?.id}">See progress</a></p>
+        <p>You are enrolled. <a class="btn-main" href="/me/enrolments/{enrolmentFor(run.id)?.id}">See progress</a></p>
       {:else if !me()}
-        <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+        <p><a class="btn-main" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
       {:else if !enrolProblem(run)}
-        <p><a class="underline" href="/runs/{run.id}/enrol">Enrol in this run</a></p>
+        <p><a class="btn-main" href="/runs/{run.id}/enrol">Enrol in this run</a></p>
       {:else}
         <p>{enrolProblem(run)}</p>
       {/if}
       <p>
-        <a class="underline" href={forum.discussion(run)}>Discussion (forum service)</a>
-        {#if isStaff()} | <a class="underline" href="/staff/runs/{run.id}">Manage this run</a>{/if}
+        <a class="btn-ghost" href={forum.discussion(run)}>Discussion (forum service)</a>
+        {#if isStaff()} | <a class="btn-main" href="/staff/runs/{run.id}">Manage this run</a>{/if}
       </p>
     </Box>
     {#each modules as m (m)}
@@ -56,7 +56,7 @@
             {@const r = readable(run, i)}
             <li>
               {#if r.ok}<a class="underline" href="/runs/{run.id}/items/{i.item_id}">{i.title}</a>{:else}<span>{i.title}</span>{/if}
-              <span class="text-sm text-gray-600">({i.kind}; {r.why})</span>
+              <span class="text-sm text-muted">({i.kind}; {r.why})</span>
             </li>
           {/each}
         </ul>

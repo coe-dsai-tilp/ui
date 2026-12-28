@@ -31,12 +31,12 @@
 {:else}
 <Page title="Enrol: {run.name}" scenarios="01, 03, 13">
   {#if !me()}
-    <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+    <p><a class="btn-main" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
   {:else if isEnrolled(run.id)}
-    <p>Already enrolled. <a class="underline" href="/runs/{run.id}">Open the run</a></p>
+    <p>Already enrolled. <a class="btn-main" href="/runs/{run.id}">Open the run</a></p>
   {:else if enrolProblem(run)}
     <p>{enrolProblem(run)}</p>
-    {#if !me()?.onboarding.finished}<a class="underline" href="/onboarding">Complete onboarding</a>{/if}
+    {#if !me()?.onboarding.finished}<a class="btn-main" href="/onboarding">Complete onboarding</a>{/if}
   {:else}
     <Select label="Notice language" options={['English', 'Hindi']} bind:value={language} />
     <Box title="What this run collects">
@@ -45,10 +45,10 @@
     </Box>
     {#if me()?.is_minor}<p>You are under 18. The real system tells your guardian by email when you enrol. This prototype sends no email.</p>{/if}
     <div class="flex gap-2">
-      <Button onclick={accept}>Accept and enrol</Button>
+      <Button variant="primary" onclick={accept}>Accept and enrol</Button>
       <Button onclick={() => say('Declined. Only the decline is recorded. No enrolment.')}>Decline</Button>
     </div>
-    <p><a class="underline" href="/courses/{run.course.short}">Other runs of this course</a></p>
+    <p><a class="btn-ghost" href="/courses/{run.course.short}">Other runs of this course</a></p>
   {/if}
 </Page>
 

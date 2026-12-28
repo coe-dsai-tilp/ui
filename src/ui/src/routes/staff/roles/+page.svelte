@@ -57,7 +57,16 @@
     endGrant(id, reason);
     if (!errors.reason) reason = '';
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveRoles from '#lib/live/Roles.svelte';
 </script>
+
+{#if live}
+  <LiveRoles />
+{:else}
+
 
 <Page title="Role grants" scenarios="13, 14">
   <Guard need="role.read">
@@ -83,3 +92,4 @@
     </Table>
   </Guard>
 </Page>
+{/if}

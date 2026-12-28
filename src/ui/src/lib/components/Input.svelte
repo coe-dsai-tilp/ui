@@ -6,13 +6,13 @@
 </script>
 
 <label class="block">
-  <span class="block text-sm">{label}</span>
+  <span class="mb-1.5 block text-[13px] font-semibold">{label}</span>
   <input
-    class="w-full max-w-md border border-gray-500 px-2 py-1"
+    class="min-h-11 w-full max-w-md rounded-field border bg-card px-3.5 text-[15px] placeholder:text-muted {error ? 'border-brand' : 'border-field focus:border-maroon'}"
     bind:value
     aria-invalid={error ? 'true' : undefined}
     aria-describedby={error ? `${uid}-error` : undefined}
     {...rest}
   />
 </label>
-{#if error}<p id="{uid}-error" class="text-sm font-bold">Error: {error}</p>{/if}
+{#if error}<p id="{uid}-error" class="mt-1 text-[13px] font-semibold text-brand">Error: {error}</p>{/if}

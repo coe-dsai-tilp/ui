@@ -1,7 +1,7 @@
 # Commons UI prototype
 
-Grey-box screens on stub data, following [docs/conduct-ui.md](https://github.com/coe-dsai-tilp/commons/blob/develop/docs/conduct-ui.md)
-in the commons repo.
+Screens on stub data, following [docs/conduct-ui.md](https://github.com/coe-dsai-tilp/commons/blob/develop/docs/conduct-ui.md)
+in the commons repo, in the base theme (see Theme below).
 SvelteKit and Tailwind, client-side only, no PWA. By default no page calls a
 real API; live mode (below) connects some of them to the Core API.
 
@@ -32,9 +32,25 @@ State lives in memory and resets on reload.
 | Enrolment | `/runs/[id]`, `/runs/[id]/enrol` | `GET /runs/{run}`, `GET /runs/{run}/items`, `POST /runs/{run}/enrolments` |
 | My learning | `/me`, `/me/enrolments/[id]` | `GET /users/me/enrolments`, `/completed-courses`, `/withdrawals`, `GET /enrolments/{id}`, `GET`/`PUT .../progress`, `POST .../complete`, `POST .../withdraw` |
 | Staff runs | `/staff/runs`, `/staff/runs/[id]` | `GET /runs`, `GET`/`PATCH /runs/{run}` (with `If-Match`), `POST /runs/{run}/submit`, `approve`, `reject`, `archive`, `suspend`, `restore` |
+| Run revisions | `/staff/runs/[id]/revisions` | `GET /runs/{run}/revisions`, `GET /runs/{run}/schedule` (read only) |
+| Notices | `/me/notices` | `GET /users/me/notices`, `POST /users/me/notices/{id}/read` |
+| Profile | `/me/profile` | `GET /users/me`, `PATCH /users/me` (merge patch with `If-Match`): display name and accessibility needs |
+| Role grants | `/staff/roles` | `GET /roles`, `GET /role-grants?scope_type=&scope_id=`, `POST /users/search`, `POST /role-grants`, `POST /role-grants/{id}/end` |
+| Platform settings | `/admin/settings` | `GET /settings`, `GET`/`PUT /settings/{key}` (with `If-Match`) |
+| Audit log | `/admin/audit` | `GET /audit-events?action=` (newest first, a page at a time) |
+| Lesson | `/runs/[id]/items/[item]` | `GET /runs/{run}`, `GET /runs/{run}/items`, `GET /users/me/enrolments`, `GET`/`PUT /enrolments/{id}/progress/{item_id}` |
+| Privacy | `/me/privacy` | `GET`/`POST /users/me/consents`, `POST /users/me/erasure` |
+| Users | `/admin/users` | `POST /users/search`, `GET /users/{id}`, `POST /users/{id}/suspend`, `/unsuspend`, `/identity-correction` |
+| Courses | `/staff/courses` | `GET /orgs`, `GET`/`POST /orgs/{id}/courses`, `GET`/`PATCH /courses/{course}` (with `If-Match`), `POST /courses/{course}/runs` |
+| Question banks | `/staff/question-banks` | `GET /courses/{course}/question-bank/versions`, `GET .../versions/{n}` (read only) |
 
 Every other page stays on the stub store, and the menu in live mode shows only
-the pages above. Other npm scripts do not read `.env.api`, so the build, the
+the pages above. Courses, Question banks, Roles, Users, Settings and Audit log
+appear in the menu only for holders of `course.create` or `course.update`,
+`qb.write`, `role.read`, `user.read`, `setting.update` or `audit.read`; the API
+still checks every request at its scope. Only the incidents page and
+certificate verification stay off in live mode: the API has no endpoint for
+them yet. Other npm scripts do not read `.env.api`, so the build, the
 smoke test and the browser suites still run on the stub store.
 
 Sign-in uses the API's development tokens; see "Environment and sign-in" below.
@@ -57,12 +73,16 @@ The sign-in is kept in `sessionStorage`, so it lasts across reloads but each
 new tab signs in again. Run actions show only to holders of their permission
 (`GET /users/me/permissions`); the run, course, org or platform grant must match the run. The API has the last word and its refusal is shown as it comes.
 
-`scripts/live-check.py` drives these flows in a browser (32 checks) against a
+`scripts/live-check.py` drives these flows in a browser (33 checks) against a
 freshly seeded API and `npm run dev:api`. `scripts/live-edge-check.py` adds the
-edge cases (43 checks: refusals, a full run, a minor, 412, suspended users,
-a 401 in mid-session, the ten connected screens, screens not connected) and needs a platform admin made by pgdb's bootstrap
+edge cases (45 checks: refusals, a full run, a minor, 412, suspended users,
+a 401 in mid-session, the connected screens, screens not connected) and needs a platform admin made by pgdb's bootstrap
 script. Both change the demo data, so each runs on its own fresh seed; see
-their docstrings.
+their docstrings. `scripts/wire-check.py` checks the screens connected later:
+notices, profile, privacy, the lesson page, settings, the audit log, role
+grants, users, courses and new runs, question banks and revisions (60 checks).
+It needs the platform admin too, and makes new users each time, so it can run
+again on the same database.
 
 In live mode, screens outside these flows say "Not connected in live mode"
 instead of showing stub data. A request with no answer, body included, is
@@ -78,16 +98,19 @@ Known limits, from the API and the database, not the UI:
   the item id is shown.
 - Certificates are never issued: no worker exists.
 - Creating a run needs `run.create` at the course; it is not connected yet.
+- Uploading a new revision or a question bank version needs S3 (or MinIO) and
+  the build workers; neither runs locally, so revisions and question banks are
+  read only.
+- A gated lesson is served by the content edge after a redirect with a signed
+  ticket. A plain link cannot carry the sign-in token, so gated lessons do not
+  open from the UI yet; public ones open at their public address.
+- The audit log and role grants show other users by id: names need `user.read`.
 - Messages to a minor's guardian are not built in the API.
-- With the `rbac` migrations on (api `final-api` 0041550 with PR #4, pgdb
-  `develop` 9856e3d, rbac `develop` 97957ef, API connecting as `commons_app`),
-  sign-in, catalogue, enrolment, withdrawal, progress and the staff run pages
-  work, and one learner cannot read another's enrolment (404). Completing an
-  enrolment does not: `POST /enrolments/{id}/complete`, and the progress write
-  that finishes the last item, return 500, because rbac's `enrolment_update`
-  policy lets the owner set only `enrolled` or `withdrawn`, while api.md (5.7)
-  lets the owner complete. The fix belongs to rbac or pgdb and the API; the UI
-  needs no workaround. Re-run the live tests after an approved backend correction.
+- With the `rbac` migrations on (api `final-api` 2c7fa15, pgdb `develop`
+  0a9ef22, rbac `develop` 3b0faad, API connecting as `commons_app`), every
+  connected screen works, completing a course included: api#5 completes through
+  pgdb's `complete_self()`, so "Mark complete" works and the course shows under
+  Completed. One learner still cannot read another's enrolment (404).
 
 ## Environment and sign-in
 
@@ -168,7 +191,7 @@ The browser suites and the live scripts need Python 3 with Playwright
 set `CHROMIUM` to an installed Chrome or Chromium). For the live scripts, start
 the API as above on a fresh seed, run `npm run dev:api`, then
 `python3 scripts/live-check.py`; reseed, make the platform admin, and run
-`python3 scripts/live-edge-check.py`.
+`python3 scripts/live-edge-check.py` and `python3 scripts/wire-check.py`.
 
 ## Scenarios to screens
 
@@ -195,6 +218,23 @@ the API as above on a fresh seed, run `npm run dev:api`, then
 - `src/lib/components/`: shared pieces, one per file.
 - `src/lib/stub/`: shared entities and the in-memory stand-in for the API.
 - `src/lib/api/schema.ts`: types generated from `api.json`.
+
+## Theme
+
+One theme for every screen: a neutral base, with Thapar red only as an accent
+(logo, main button, links, active tab). Learner and moderator screens are
+mobile first; creator screens are desktop first.
+
+- `src/app.css`: the colours, font (Inter) and radii, as Tailwind theme names:
+  `brand`, `brand-dark`, `brand-soft`, `ink`, `muted`, `page`, `card`, `line`,
+  `field`, `ok`, `warn`, `quiet-soft`. Use these names (`bg-brand`,
+  `text-muted`, `border-line`), never raw colours or `gray-*`.
+- `src/lib/components/`: build screens from these. `Button` takes
+  `variant="primary"` for the one main action of a screen. `Box` is a card.
+  `Badge` shows a status (`ok`, `warn`, `quiet`, `alert`). `Chip` is a filter.
+  `TabBar` is the phone tab bar; `Brand` is the logo in the header.
+- Touch targets are at least 44px tall (`min-h-11`).
+- `static/ti-mark.png`: the logo mark, until the official file is in.
 
 The stub copies a few server rules (read access, enrolment, run states) so the
 screens behave. The API is the authority for all of them.

@@ -17,7 +17,16 @@
   const who = $derived(names(all.flatMap((e) => (e.actor ? [e.actor.id] : []))));
   const actor = (id?: string) => (id ? (who.get(id) ?? id) : 'system');
   const list = $derived(all.filter((e) => `${e.action} ${e.actor?.id ?? ''} ${actor(e.actor?.id)}`.toLowerCase().includes(q.toLowerCase())));
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveAudit from '#lib/live/Audit.svelte';
 </script>
+
+{#if live}
+  <LiveAudit />
+{:else}
+
 
 <Page title="Audit events" scenarios="09, 12">
   <Guard need="audit.read">
@@ -29,3 +38,4 @@
     </Table>
   </Guard>
 </Page>
+{/if}

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import Progress from '#lib/components/Progress.svelte';
   let mounted = true;
   onDestroy(() => { mounted = false; });
   // GET /users/me/enrolments, /users/me/completed-courses and /users/me/withdrawals;
@@ -80,7 +81,7 @@
   <Page title="My learning" scenarios="05, 13">
     <p>Welcome, {session.me.display_name ?? session.me.email}.</p>
     {#if !session.me.onboarding.finished}
-      <p><a class="underline" href="/onboarding">Finish on-boarding</a> to enrol in a run.</p>
+      <p><a class="btn-main" href="/onboarding">Finish on-boarding</a> to enrol in a run.</p>
     {/if}
     {#if loading}
       <p>Loading...</p>
@@ -95,10 +96,10 @@
                 <tr>
                   <td><a class="underline" href="/me/enrolments/{e.id}">{e.run.name}</a></td>
                   <td>{e.run.short}</td>
-                  <td>{e.progress_summary.done} of {e.progress_summary.total} done</td>
+                  <td>{e.progress_summary.done} of {e.progress_summary.total} done<Progress done={e.progress_summary.done} total={e.progress_summary.total} /></td>
                   <td>
                     <div class="flex gap-2">
-                      <a class="underline" href="/runs/{e.run.id}">Open run</a>
+                      <a class="btn-main" href="/runs/{e.run.id}">Open run</a>
                       {#if status(e) === 'enrolled' || status(e) === 'completed'}
                         <Button onclick={() => withdraw(e)} disabled={!!busy}>Withdraw</Button>
                       {/if}
@@ -108,7 +109,7 @@
               {/each}
             </Table>
           {:else if title === 'Current'}
-            <p>No current runs. <a class="underline" href="/">Browse the catalogue</a></p>
+            <p>No current runs. <a class="btn-main" href="/">Browse the catalogue</a></p>
           {:else}
             <p class="text-sm">None.</p>
           {/if}
