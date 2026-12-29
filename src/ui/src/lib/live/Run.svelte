@@ -7,6 +7,7 @@
   import { activeUser, mayManage, onboarded, session } from '#lib/api/session.svelte.ts';
   import type { EnrolmentNext as Enrolment } from '#lib/api/pending.ts';
   import type { OutlineItem, Run } from '#lib/api/schema.ts';
+  import { FORUM_UI, forumLinks } from '#lib/api/forum.ts';
 
   let { id }: { id: string } = $props();
   let run: Run | null = $state(null);
@@ -85,6 +86,7 @@
       {:else}
         <p>This run is not taking enrolments ({run.status}).</p>
       {/if}
+      {#if FORUM_UI}<p><a class="btn-ghost" href={forumLinks.discussion(run)}>Discussion</a></p>{/if}
       {#if mayManage(run)}<p><a class="btn-main" href="/staff/runs/{run.id}">Manage this run</a></p>{/if}
     </Box>
     <Box title="Items">

@@ -63,7 +63,8 @@
   // Ending a grant.
   let reason = $state('');
   let endError = $state('');
-  let ending = $state('');
+  // The grants whose End is out, so each row's button waits for its own answer.
+  let ending: Record<string, boolean> = $state({});
 
   $effect(() => {
     if (!session.me?.id) return;
@@ -179,15 +180,19 @@
       endError = 'A reason is required.';
       return;
     }
-    ending = g.id;
+    if (ending[g.id]) return;
+    const why = reason;
+    ending = { ...ending, [g.id]: true };
     try {
-      const done = await post<Grant>(`/role-grants/${encodeURIComponent(g.id)}/end`, { reason: reason.trim() });
+      const done = await post<Grant>(`/role-grants/${encodeURIComponent(g.id)}/end`, { reason: why.trim() });
       grants = grants.map((x) => (x.id === g.id ? done : x));
-      reason = '';
+      // Clear the reason only if it was not changed while the call was out.
+      if (reason === why) reason = '';
     } catch (e) {
       endError = fieldErrors(e).reason ?? message(e);
     } finally {
-      ending = '';
+      const { [g.id]: _, ...rest } = ending;
+      ending = rest;
     }
   }
 </script>
@@ -230,7 +235,7 @@
                   <div class="flex flex-wrap items-center gap-2">
                     {#if later(g)}<span>Starts later</span>{/if}
                     {#if g.valid_to}<span>{g.valid_to}</span>{/if}
-                    <Button onclick={() => end(g)} disabled={ending === g.id}>End</Button>
+                    <Button onclick={() => end(g)} disabled={!!ending[g.id]}>End</Button>
                   </div>
                 {:else}{g.valid_to ?? 'ended'}{/if}
               </td>

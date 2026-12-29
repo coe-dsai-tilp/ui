@@ -16,6 +16,9 @@
   let email = $state('');
   let user: Other | null = $state(null);
   let busy = $state(false);
+  // A suspend, unsuspend or correction is out: the email box is locked until its
+  // answer comes, so the answer is always shown for the user it was for.
+  let acting = $state(false);
   let errors: Record<string, string> = $state({});
   let note = $state('');
   let reason = $state('');
@@ -70,6 +73,7 @@
     }
     const action = user.status === 'suspended' ? 'unsuspend' : 'suspend';
     busy = true;
+    acting = true;
     try {
       const done = await post<Other>(`/users/${encodeURIComponent(user.id)}/${action}`, { reason: reason.trim() });
       // Show the answer only if the box still names this user.
@@ -80,6 +84,7 @@
       errors = { reason: fieldErrors(e).reason ?? message(e) };
     } finally {
       busy = false;
+      acting = false;
     }
   }
 
@@ -89,6 +94,7 @@
     note = '';
     if (errors.name || errors.why) return;
     busy = true;
+    acting = true;
     try {
       const done = await post<Other>(`/users/${encodeURIComponent(user.id)}/identity-correction`, { reason: why.trim(), legal_name: name.trim() });
       // Show the answer only if the box still names this user.
@@ -102,6 +108,7 @@
         : { name: f.legal_name ?? '', why: f.reason ?? (f.legal_name ? '' : message(e)) };
     } finally {
       busy = false;
+      acting = false;
     }
   }
 </script>
@@ -113,7 +120,7 @@
 {:else}
   <Page title="Users" scenarios="02, 08, 09">
     <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); find(); }}>
-      <Input label="User's exact email" type="email" bind:value={email} error={errors.email} />
+      <Input label="User's exact email" type="email" bind:value={email} error={errors.email} disabled={acting} />
       <Button type="submit" disabled={busy}>Find</Button>
     </form>
     {#if user}

@@ -15,7 +15,7 @@
   let loading = $state(true);
   let error = $state('');
   let forbidden = $state(false);
-  let busy = $state('');
+  let busy: Record<string, boolean> = $state({});
   let errors: Record<string, string> = $state({});
   let saved: Record<string, string> = $state({});
 
@@ -53,7 +53,8 @@
       errors = { ...errors, [key]: 'Enter a JSON value, for example "P7D" or 2147483648.' };
       return;
     }
-    busy = key;
+    if (busy[key]) return;
+    busy = { ...busy, [key]: true };
     errors = { ...errors, [key]: '' };
     saved = {};
     try {
@@ -65,8 +66,9 @@
       const onScreen = list.find((s) => s.key === key);
       if (onScreen && cur.data.updated_at !== onScreen.updated_at) {
         list = list.map((s) => (s.key === key ? cur.data : s));
-        text = { ...text, [key]: show(cur.data.value) };
-        errors = { ...errors, [key]: 'Someone changed this setting after the page loaded. Its current value is shown now: check it and save again.' };
+        // Show theirs, unless the box was edited again meanwhile; then keep the edit.
+        if (text[key] === typed) text = { ...text, [key]: show(cur.data.value) };
+        errors = { ...errors, [key]: `Someone changed this setting after the page loaded, to ${show(cur.data.value)}. Check it and save again.` };
         return;
       }
       const reply = await request<Setting>('PUT', `/settings/${encodeURIComponent(key)}`, { body: { value }, ifMatch: cur.etag ?? undefined });
@@ -78,7 +80,8 @@
       const f = fieldErrors(e);
       errors = { ...errors, [key]: f.value ?? message(e) };
     } finally {
-      busy = '';
+      const { [key]: _, ...rest } = busy;
+      busy = rest;
     }
   }
 </script>
@@ -97,7 +100,7 @@
       {#each list as s (s.key)}
         <Box title={s.key}>
           <Input label="Value (JSON)" bind:value={text[s.key]} error={errors[s.key]} />
-          <Button onclick={() => save(s.key)} disabled={busy === s.key}>Save</Button>
+          <Button onclick={() => save(s.key)} disabled={!!busy[s.key]}>Save</Button>
           <p class="text-sm">Last changed {s.updated_at}.</p>
           {#if saved[s.key]}<p class="text-sm" role="status">{saved[s.key]}</p>{/if}
         </Box>

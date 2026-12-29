@@ -19,12 +19,17 @@
   let detail: QuestionBankVersion | null = $state(null);
   let loading = $state(false);
   let error = $state('');
+  let detailError = $state('');
+  // Each Show press reads again, even for the same course, so a failed read can be retried.
+  let asks = $state(0);
 
   const reads = latestRead();
   $effect(() => {
     const current = reads.start();
     const c = applied;
+    void asks;
     detail = null;
+    detailError = '';
     shows++;
     if (!session.me?.id || !c) return;
     loading = true;
@@ -48,11 +53,13 @@
   async function show(v: QuestionBankVersionSummary) {
     const n = ++shows;
     const c = applied;
+    detailError = '';
     try {
       const got = await get<QuestionBankVersion>(`/courses/${encodeURIComponent(c)}/question-bank/versions/${v.version_no}`);
       if (n === shows && applied === c) detail = got;
     } catch (e) {
-      if (n === shows && applied === c) error = message(e);
+      // Shown under the list, which stays, so another version can still be picked.
+      if (n === shows && applied === c) { detail = null; detailError = `Version ${v.version_no}: ${message(e)}`; }
     }
   }
 </script>
@@ -61,7 +68,7 @@
   <Page title="401 unauthenticated"><p><a class="underline" href="/signin?next=/staff/question-banks">Sign in</a> to see question banks.</p></Page>
 {:else}
   <Page title="Question bank" scenarios="05, 14">
-    <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); applied = course.trim(); }}>
+    <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); applied = course.trim(); asks++; }}>
       <Input label="Course slug" bind:value={course} placeholder="intro-signals" />
       <Button type="submit">Show</Button>
     </form>
@@ -79,6 +86,7 @@
           <tr><td colspan="4">No version yet.</td></tr>
         {/each}
       </Table>
+      {#if detailError}<p class="text-sm" role="alert">{detailError}</p>{/if}
       {#if detail}
         <Box title="Version {detail.version_no}: {detail.question_ids.length} questions">
           <ul class="list-disc pl-5 text-sm">{#each detail.question_ids as q, i (i)}<li>{q.id}{q.tags?.length ? ` (${q.tags.join(', ')})` : ''}</li>{/each}</ul>

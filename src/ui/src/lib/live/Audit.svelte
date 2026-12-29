@@ -11,7 +11,6 @@
   import type { AuditEvent } from '#lib/api/schema.ts';
 
   type Page_ = { items: AuditEvent[]; next_cursor: string | null };
-  const PAGE = 50;
 
   let action = $state('');
   let applied = $state('');
@@ -23,8 +22,10 @@
   let filterError = $state('');
   let forbidden = $state(false);
 
+  // No limit is sent: the API's default page fits under any page_size_max
+  // setting, and "Load more" fetches the rest.
   const path = (a: string, c: string | null) => {
-    const q = new URLSearchParams({ limit: String(PAGE) });
+    const q = new URLSearchParams();
     if (a) q.set('action', a);
     if (c) q.set('cursor', c);
     return `/audit-events?${q}`;
@@ -37,6 +38,8 @@
     const a = applied;
     if (!session.me?.id) return;
     loading = true;
+    // A "Load more" still out belongs to the old filter: its answer is dropped.
+    more = false;
     forbidden = false;
     filterError = '';
     get<Page_>(path(a, null))

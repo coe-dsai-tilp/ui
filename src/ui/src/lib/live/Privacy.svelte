@@ -14,23 +14,34 @@
   import type { Consent, ConsentState } from '#lib/api/schema.ts';
 
   let ledger: Consent[] = $state([]);
+  // The ledger comes a page at a time; "Show older" reads the next one.
+  let ledgerCursor: string | null = $state(null);
+  let more = $state(false);
+  let moreError = $state('');
   let states: ConsentState[] = $state([]);
   let loading = $state(true);
   let error = $state('');
-  let busy = $state('');
+  // The calls still out, by purpose (or 'erasure'): each button waits for its own answer.
+  let busy: Record<string, boolean> = $state({});
   let note: Record<string, string> = $state({});
   let failed: Record<string, string> = $state({});
   let first = $state(false);
   let second = $state(false);
 
   const reads = latestRead();
+  // "Show older" has its own read, so it never cancels a refresh; a refresh cancels it.
+  const olderReads = latestRead();
   async function refresh() {
     const current = reads.start();
+    olderReads.invalidate();
     loading = true;
+    more = false;
+    moreError = '';
     try {
       const reply = await get<{ items: Consent[]; state: ConsentState[]; next_cursor: string | null }>('/users/me/consents');
       if (!current()) return;
       ledger = reply.items;
+      ledgerCursor = reply.next_cursor;
       states = reply.state;
       error = '';
     } catch (e) {
@@ -42,14 +53,33 @@
   $effect(() => {
     if (!session.me?.id) return;
     refresh();
-    return () => reads.invalidate();
+    return () => { reads.invalidate(); olderReads.invalidate(); };
   });
+
+  async function older() {
+    if (!ledgerCursor || more || loading) return;
+    const current = olderReads.start();
+    more = true;
+    moreError = '';
+    try {
+      const reply = await get<{ items: Consent[]; next_cursor: string | null }>(`/users/me/consents?cursor=${encodeURIComponent(ledgerCursor)}`);
+      if (!current()) return;
+      const have = new Set(ledger.map((c) => c.id));
+      ledger = [...ledger, ...reply.items.filter((c) => !have.has(c.id))];
+      ledgerCursor = reply.next_cursor;
+    } catch (e) {
+      if (current()) moreError = message(e);
+    } finally {
+      if (current()) more = false;
+    }
+  }
 
   const optional = $derived(states.filter((s) => !s.required));
   const pending = $derived(session.me?.status === 'erasure_pending');
 
   async function change(s: ConsentState, action: 'grant' | 'withdraw') {
-    busy = s.purpose;
+    if (busy[s.purpose]) return;
+    busy = { ...busy, [s.purpose]: true };
     note = {};
     failed = {};
     try {
@@ -59,13 +89,15 @@
     } catch (e) {
       failed = { [s.purpose]: message(e) };
     } finally {
-      busy = '';
+      const { [s.purpose]: _, ...rest } = busy;
+      busy = rest;
     }
   }
 
   async function erase() {
     if (!first || !second) return;
-    busy = 'erasure';
+    if (busy.erasure) return;
+    busy = { ...busy, erasure: true };
     failed = {};
     try {
       await post('/users/me/erasure', { confirm_irreversible: true });
@@ -75,7 +107,8 @@
       if (e instanceof ApiError && e.type === 'reauthentication-required') failed = { erasure: 'For safety the API needs a recent sign-in. Sign out, sign in again and retry within 5 minutes.' };
       else failed = { erasure: fieldErrors(e).confirm_irreversible ?? message(e) };
     } finally {
-      busy = '';
+      const { erasure: _, ...rest } = busy;
+      busy = rest;
     }
   }
 </script>
@@ -97,9 +130,11 @@
             <tr><td colspan="4">No consent recorded yet.</td></tr>
           {/each}
         </Table>
+        {#if ledgerCursor}<Button onclick={older} disabled={more}>{more ? 'Loading...' : 'Show older consents'}</Button>{/if}
+        {#if moreError}<p class="text-sm" role="alert">{moreError}</p>{/if}
         {#each optional as s (s.purpose)}
           <p>{s.purpose}: {s.granted ? 'allowed' : 'not allowed'}.</p>
-          <Button onclick={() => change(s, s.granted ? 'withdraw' : 'grant')} disabled={busy === s.purpose || pending}>{s.granted ? `Withdraw ${s.purpose}` : `Allow ${s.purpose}`}</Button>
+          <Button onclick={() => change(s, s.granted ? 'withdraw' : 'grant')} disabled={!!busy[s.purpose] || pending}>{s.granted ? `Withdraw ${s.purpose}` : `Allow ${s.purpose}`}</Button>
           {#if note[s.purpose]}<p class="text-sm" role="status">{note[s.purpose]}</p>{/if}
           {#if failed[s.purpose]}<p class="text-sm" role="alert">{failed[s.purpose]}</p>{/if}
         {/each}
@@ -117,7 +152,7 @@
           </ul>
           <Check label="I want my account and personal data erased" bind:checked={first} />
           {#if first}<Check label="I understand this is irreversible and I cannot cancel it" bind:checked={second} />{/if}
-          <Button disabled={!first || !second || busy === 'erasure'} onclick={erase}>Delete my account</Button>
+          <Button disabled={!first || !second || !!busy.erasure} onclick={erase}>Delete my account</Button>
           {#if failed.erasure}<p class="text-sm" role="alert">{failed.erasure}</p>{/if}
         {/if}
       </Box>

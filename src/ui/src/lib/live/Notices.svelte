@@ -10,7 +10,7 @@
   let list: Notice[] = $state([]);
   let loading = $state(true);
   let error = $state('');
-  let busy = $state('');
+  let busy: Record<string, boolean> = $state({});
   let failed: Record<string, string> = $state({});
 
   const reads = latestRead();
@@ -30,7 +30,8 @@
   });
 
   async function markRead(n: Notice) {
-    busy = n.id;
+    if (busy[n.id]) return;
+    busy = { ...busy, [n.id]: true };
     failed = { ...failed, [n.id]: '' };
     try {
       await post(`/users/me/notices/${encodeURIComponent(n.id)}/read`);
@@ -38,7 +39,8 @@
     } catch (e) {
       failed = { ...failed, [n.id]: message(e) };
     } finally {
-      busy = '';
+      const { [n.id]: _, ...rest } = busy;
+      busy = rest;
     }
   }
 </script>
@@ -56,7 +58,7 @@
         <Box title="{n.kind}{n.read_at ? '' : ' (unread)'}">
           <p>{n.text}</p>
           <p class="text-sm">{n.created_at}</p>
-          {#if !n.read_at}<Button onclick={() => markRead(n)} disabled={busy === n.id}>Mark as read</Button>{/if}
+          {#if !n.read_at}<Button onclick={() => markRead(n)} disabled={!!busy[n.id]}>Mark as read</Button>{/if}
           {#if failed[n.id]}<p role="alert" class="text-sm">{failed[n.id]}</p>{/if}
         </Box>
       {:else}

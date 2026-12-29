@@ -10,6 +10,7 @@
   import Page from '#lib/components/Page.svelte';
   import Brand from '#lib/components/Brand.svelte';
   import TabBar from '#lib/components/TabBar.svelte';
+  import { FORUM_UI, forumLinks } from '#lib/api/forum.ts';
 
   let { children } = $props();
 
@@ -141,6 +142,6 @@
 <TabBar links={tabs} />
 <!-- docs/forum/ui.md: the grievance link sits in the footer and the account menu. -->
 <footer class="mt-10 border-t border-line bg-card py-5 pb-20 text-[13px] text-muted md:pb-5"><div class="mx-auto flex max-w-(--page-w) flex-wrap px-4 md:px-6 items-center justify-between gap-3"><span class="flex items-center gap-2"><img src="/ti-mark.png" alt="" class="h-5 w-auto" />Online Courses, Thapar Institute</span>
-  {#if live}<span>Grievance service is not connected in live mode.</span>{:else}<a class="underline" href={forum.grievance}>Complain to the Grievance Officer</a>{/if}
+  {#if live && FORUM_UI}<a class="underline" href={forumLinks.grievance}>Complain to the Grievance Officer</a>{:else if live}<span>Grievance service is not connected in live mode.</span>{:else}<a class="underline" href={forum.grievance}>Complain to the Grievance Officer</a>{/if}
 </div></footer>
 </div>

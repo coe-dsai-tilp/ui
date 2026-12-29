@@ -41,6 +41,9 @@
   // a change made by someone else after the form opened gives 412, not an undo.
   let editEtag: string | null = $state(null);
   let opening = $state(false);
+  // Each Edit or New run click gets a number, so a late answer for an earlier
+  // row can neither fill nor flag the row open now.
+  let turn = 0;
   let runName = $state('');
   let rowErrors: Record<string, string> = $state({});
   let made: Run | null = $state(null);
@@ -79,17 +82,23 @@
 
   async function create() {
     if (!org) return;
+    // The org this course is made in. If another org is picked before the answer
+    // comes, the answer is not shown in that org's box.
+    const into = org.id;
+    const same = () => org?.id === into;
     errors = {};
     note = '';
     busy = true;
     try {
       const sent = { slug: slug.trim(), title: title.trim(), summary: summary.trim() };
-      const c = await post<Course>(`/orgs/${encodeURIComponent(org.id)}/courses`, sent);
+      const c = await post<Course>(`/orgs/${encodeURIComponent(into)}/courses`, sent);
+      if (!same()) return;
       note = `Created ${c.title}. It stays out of the public catalogue until it has a current run.`;
       // Clear the form only if nothing was typed into it while the call ran.
       if (slug.trim() === sent.slug && title.trim() === sent.title && summary.trim() === sent.summary) slug = title = summary = '';
       await refresh();
     } catch (e) {
+      if (!same()) return;
       const f = fieldErrors(e);
       errors = Object.keys(f).length ? f : { form: message(e) };
     } finally {
@@ -98,6 +107,7 @@
   }
 
   async function start(c: Course, m: 'edit' | 'run') {
+    const mine = ++turn;
     open = c.id;
     mode = m;
     rowErrors = {};
@@ -106,25 +116,28 @@
     editSummary = c.summary ?? '';
     editEtag = null;
     runName = '';
+    opening = false;
     if (m !== 'edit') return;
-    // Read the course now, so the form shows the current version and keeps its ETag.
+    // Read the course now, so the form shows the current version and keeps its
+    // ETag. The fields stay disabled until then, so nothing typed is based on
+    // an old version.
     opening = true;
     try {
       const cur = await request<Course>('GET', `/courses/${encodeURIComponent(c.slug)}`);
-      if (open !== c.id || mode !== 'edit') return;
-      // Take the current values, but never over what the user has typed meanwhile.
-      if (editTitle === c.title) editTitle = cur.data.title;
-      if (editSummary === (c.summary ?? '')) editSummary = cur.data.summary ?? '';
+      if (mine !== turn) return;
+      editTitle = cur.data.title;
+      editSummary = cur.data.summary ?? '';
       editEtag = cur.etag;
       courses = courses.map((x) => (x.id === c.id ? { ...x, ...cur.data } : x));
     } catch (e) {
-      rowErrors = { form: message(e) };
+      if (mine === turn) rowErrors = { form: message(e) };
     } finally {
-      opening = false;
+      if (mine === turn) opening = false;
     }
   }
 
   async function saveCourse(c: Course) {
+    const mine = turn;
     rowErrors = {};
     busy = true;
     try {
@@ -135,8 +148,11 @@
       const reply = await request<Course>('PATCH', `/courses/${encodeURIComponent(c.slug)}`, { body: { title: editTitle.trim(), summary: editSummary.trim() }, ifMatch: editEtag, mergePatch: true });
       courses = courses.map((x) => (x.id === c.id ? { ...x, ...reply.data } : x));
       // Close the form only if it is still this course's: another row may be open now.
-      if (open === c.id) open = '';
+      // The fields are disabled while saving, so nothing typed is lost.
+      if (mine === turn) open = '';
     } catch (e) {
+      // An answer for a row that is no longer open is not shown under another.
+      if (mine !== turn) return;
       if (e instanceof ApiError && e.status === 412) {
         rowErrors = { form: 'Someone changed this course after you opened it. Open Edit again to see the current version, then save.' };
       } else {
@@ -149,6 +165,7 @@
   }
 
   async function addRun(c: Course) {
+    const mine = turn;
     rowErrors = {};
     made = null;
     if (!runName.trim()) {
@@ -160,9 +177,10 @@
       const sentName = runName.trim();
       const reply = await post<Run>(`/courses/${encodeURIComponent(c.slug)}/runs`, { name: sentName });
       // The new run shows under the course it was made for, if that row is still open.
-      if (open === c.id) made = reply;
-      if (runName.trim() === sentName) runName = '';
+      if (mine === turn) made = reply;
+      if (mine === turn && runName.trim() === sentName) runName = '';
     } catch (e) {
+      if (mine !== turn) return;
       const f = fieldErrors(e);
       rowErrors = Object.keys(f).length ? f : { form: message(e) };
     } finally {
@@ -191,13 +209,14 @@
           {#if open === c.id}
             <tr><td colspan="4">
               {#if mode === 'edit'}
-                <Input label="Title" bind:value={editTitle} error={rowErrors.title} />
-                <Input label="Summary" bind:value={editSummary} error={rowErrors.summary} />
-                <div class="flex gap-2"><Button onclick={() => saveCourse(c)} disabled={busy || opening}>Save</Button><Button onclick={() => (open = '')}>Cancel</Button></div>
+                <Input label="Title" bind:value={editTitle} error={rowErrors.title} disabled={opening || busy} />
+                <Input label="Summary" bind:value={editSummary} error={rowErrors.summary} disabled={opening || busy} />
+                {#if opening}<p class="text-sm" role="status">Loading the current version of the course...</p>{/if}
+                <div class="flex gap-2"><Button onclick={() => saveCourse(c)} disabled={busy || opening}>Save</Button><Button onclick={() => { open = ''; turn++; }}>Cancel</Button></div>
               {:else}
                 <Input label="Run name" bind:value={runName} error={rowErrors.name} />
                 <p class="text-sm">The run starts as a draft and closed. Set its dates and access on its page, then submit it for approval.</p>
-                <div class="flex gap-2"><Button onclick={() => addRun(c)} disabled={busy}>Create run</Button><Button onclick={() => (open = '')}>Cancel</Button></div>
+                <div class="flex gap-2"><Button onclick={() => addRun(c)} disabled={busy}>Create run</Button><Button onclick={() => { open = ''; turn++; }}>Cancel</Button></div>
                 {#if made}<p class="text-sm" role="status">Created draft run {made.short}. <a class="underline" href="/staff/runs/{made.id}">Open it</a></p>{/if}
               {/if}
               {#if rowErrors.form}<p class="text-sm" role="alert">{rowErrors.form}</p>{/if}

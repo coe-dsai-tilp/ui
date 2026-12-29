@@ -15,6 +15,7 @@
   import { ApiError, all, get, latestRead, message, put } from '#lib/api/client.ts';
   import { activeUser, session } from '#lib/api/session.svelte.ts';
   import type { Enrolment, OutlineItem, Progress, Run } from '#lib/api/schema.ts';
+  import { FORUM_UI, forumLinks } from '#lib/api/forum.ts';
 
   let { id, item: itemId }: { id: string; item: string } = $props();
   let run: Run | null = $state(null);
@@ -87,11 +88,13 @@
     // The lesson this mark is for. If the learner presses Next before the answer
     // comes, the answer must not show on the next lesson.
     const marked = item.item_id;
+    const enrolment = mine.id;
     busy = true;
     note = failed = '';
     try {
-      const p = await put<Progress>(`/enrolments/${encodeURIComponent(mine.id)}/progress/${encodeURIComponent(marked)}`, { state });
-      progress = [...progress.filter((x) => x.item_id !== marked), p];
+      const p = await put<Progress>(`/enrolments/${encodeURIComponent(enrolment)}/progress/${encodeURIComponent(marked)}`, { state });
+      // Only into the progress of the enrolment still shown (another run may be open now).
+      if (mine?.id === enrolment) progress = [...progress.filter((x) => x.item_id !== marked), p];
       if (itemId === marked) note = state === 'done' ? 'Marked done.' : 'Marked in progress.';
     } catch (e) {
       if (itemId === marked) failed = message(e);
@@ -147,6 +150,7 @@
         </Box>
       {/if}
     {/if}
+    {#if FORUM_UI && session.me}<p class="text-sm"><a class="underline" href={forumLinks.problem(run, item.item_id)}>Report a problem with this item</a></p>{/if}
     <nav aria-label="Items" class="flex justify-between">
       {#if items[at - 1]}<a class="btn-ghost" href="/runs/{run.id}/items/{items[at - 1].item_id}">Previous</a>{:else}<span></span>{/if}
       {#if items[at + 1]}<a class="btn-main" href="/runs/{run.id}/items/{items[at + 1].item_id}">Next</a>{/if}

@@ -5,6 +5,7 @@
   import { API, devAuth, devAuthInBuild } from '#lib/api/client.ts';
   import { activeUser, holds, isStaff, session, signOut } from '#lib/api/session.svelte.ts';
   import Brand from '#lib/components/Brand.svelte';
+  import { FORUM_UI, forumLinks } from '#lib/api/forum.ts';
 
   const links = $derived(
     (
@@ -43,6 +44,7 @@
         <a class="underline" href="/me/notices">Notices</a>
         <a class="underline" href="/me/profile">Profile</a>
         <a class="underline" href="/me/privacy">Privacy</a>
+        {#if FORUM_UI}<a class="underline" href={forumLinks.grievance}>Complain to the Grievance Officer</a>{/if}
         <button class="min-h-8 rounded-md px-1 text-maroon underline underline-offset-2" onclick={out}>Sign out</button>
       {:else}
         <a class="underline" href="/signin">Sign in</a>

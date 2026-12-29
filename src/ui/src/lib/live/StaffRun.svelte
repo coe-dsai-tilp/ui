@@ -42,18 +42,29 @@
   const needsReason = ['reject', 'suspend', 'restore'];
   const open = $derived(run ? Object.keys(label).filter((a) => from[a].includes(run!.status) && may(need[a], run!)) : []);
 
-  function fill(r: Run) {
-    form.name = r.name;
-    for (const k of dates) form[k] = r[k] ?? '';
-    form.capacity = r.capacity === null ? '' : String(r.capacity);
-    form.access_mode = r.access_mode;
-    form.access_audience = r.access_audience ?? 'all';
+  type Form = typeof form;
+  const fromRun = (r: Run): Form => ({
+    name: r.name,
+    starts_at: r.starts_at ?? '',
+    ends_at: r.ends_at ?? '',
+    enrol_opens_at: r.enrol_opens_at ?? '',
+    enrol_closes_at: r.enrol_closes_at ?? '',
+    capacity: r.capacity === null ? '' : String(r.capacity),
+    access_mode: r.access_mode,
+    access_audience: r.access_audience ?? 'all'
+  });
+  // sent: the form as it was when a call went out. A field typed in since keeps
+  // what was typed; every other field takes the server's value, so a
+  // colleague's change is never sent back as an edit.
+  function fill(r: Run, sent?: Form) {
+    const next = fromRun(r);
+    for (const k of Object.keys(next) as (keyof Form)[]) if (!sent || form[k] === sent[k]) form[k] = next[k];
   }
 
   const reads = latestRead();
-  // keep: the form as it was sent. After a save or an action the form is
-  // refilled only if nothing was typed while the call was out.
-  async function refresh(keep?: string) {
+  // keep: the form as it was sent. After a save or an action, the fields
+  // typed in while the call was out are kept and the rest are refilled.
+  async function refresh(keep?: Form) {
     const current = reads.start();
     loading = true;
     error = '';
@@ -63,7 +74,7 @@
       if (!current()) return;
       run = reply.data;
       etag = reply.etag;
-      if (keep === undefined || JSON.stringify(form) === keep) fill(reply.data);
+      fill(reply.data, keep);
       error = '';
       missing = false;
     } catch (e) {
@@ -91,7 +102,7 @@
     errors = needsReason.includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {};
     if (errors.reason) return say(`422 validation: ${errors.reason}`);
     const why = reason;
-    const sent = JSON.stringify(form);
+    const sent: Form = { ...form };
     busy = true;
     try {
       await request('POST', `/runs/${run.id}/${a}`, needsReason.includes(a) ? { body: { reason: why.trim() } } : {});
@@ -136,7 +147,7 @@
     if (audience !== run.access_audience) body.access_audience = audience;
     if (!Object.keys(body).length) return say('Nothing changed.');
 
-    const sent = JSON.stringify(form);
+    const sent: Form = { ...form };
     busy = true;
     try {
       const before = run.status;
@@ -147,9 +158,13 @@
     } catch (err) {
       if (!stillHere()) return;
       errors = fieldErrors(err);
-      // 412: someone saved first. Reload so the next save starts from their version.
-      if (err instanceof ApiError && err.status === 412) await refresh();
-      say(message(err));
+      // 412: someone saved first. Load their version, but keep the fields this
+      // user changed (against the version they started from), and say so.
+      if (err instanceof ApiError && err.status === 412) {
+        const started = run ? fromRun(run) : undefined;
+        await refresh(started);
+        say('412 precondition-failed: someone saved this run first. Their version is loaded, and the fields you changed are kept: check them and save again.');
+      } else say(message(err));
     } finally {
       busy = false;
     }
