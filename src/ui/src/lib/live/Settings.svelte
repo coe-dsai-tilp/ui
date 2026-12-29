@@ -44,9 +44,11 @@
   });
 
   async function save(key: string) {
+    // What is in the box now: the value that is saved.
+    const typed = text[key];
     let value: unknown;
     try {
-      value = JSON.parse(text[key]);
+      value = JSON.parse(typed);
     } catch {
       errors = { ...errors, [key]: 'Enter a JSON value, for example "P7D" or 2147483648.' };
       return;
@@ -69,7 +71,8 @@
       }
       const reply = await request<Setting>('PUT', `/settings/${encodeURIComponent(key)}`, { body: { value }, ifMatch: cur.etag ?? undefined });
       list = list.map((s) => (s.key === key ? reply.data : s));
-      text = { ...text, [key]: show(reply.data.value) };
+      // Show the saved value, unless the box was edited again while the call ran.
+      if (text[key] === typed) text = { ...text, [key]: show(reply.data.value) };
       saved = { [key]: 'Saved and audited.' };
     } catch (e) {
       const f = fieldErrors(e);

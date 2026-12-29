@@ -65,9 +65,12 @@
     busy = true;
     errors = {};
     saved = {};
+    const typed = JSON.stringify([shown, extraTime, textOnly]);
     try {
       const reply = await request<Me>('PATCH', '/users/me', { body: patch, ifMatch: etag, mergePatch: true });
-      fill(reply.data, box === 'name' || box === 'access' ? box : 'all');
+      // Refill the box only if nothing was changed while the save was out.
+      if (JSON.stringify([shown, extraTime, textOnly]) === typed) fill(reply.data, box === 'name' || box === 'access' ? box : 'all');
+      else me = reply.data;
       etag = reply.etag;
       // The header shows the display name, so keep the session in step.
       if (session.me) session.me = { ...session.me, display_name: reply.data.display_name, meta: reply.data.meta };

@@ -24,6 +24,7 @@
   // The email the shown user was found for. Typing another email hides that user,
   // so an action never goes to someone found for an earlier email.
   let foundFor = $state('');
+  let lookups = 0;
   $effect(() => {
     if (user && email.trim() !== foundFor) user = null;
   });
@@ -38,15 +39,24 @@
       errors = { email: 'Enter the exact email address.' };
       return;
     }
+    // Kept before the calls: an answer for an email no longer in the box, or for an
+    // older Find, is dropped, so the user shown is always the one the box names.
+    const asked = email.trim();
+    const n = ++lookups;
+    const current = () => n === lookups && email.trim() === asked;
     busy = true;
     try {
-      const hit = await post<{ id: string }>('/users/search', { email: email.trim() });
-      user = await get<Other>(`/users/${encodeURIComponent(hit.id)}`);
-      foundFor = email.trim();
+      const hit = await post<{ id: string }>('/users/search', { email: asked });
+      if (!current()) return;
+      const u = await get<Other>(`/users/${encodeURIComponent(hit.id)}`);
+      if (!current()) return;
+      user = u;
+      foundFor = asked;
     } catch (e) {
+      if (!current()) return;
       errors = { email: e instanceof ApiError && e.status === 404 ? 'No user has that email.' : (fieldErrors(e).email ?? message(e)) };
     } finally {
-      busy = false;
+      if (n === lookups) busy = false;
     }
   }
 
@@ -61,7 +71,9 @@
     const action = user.status === 'suspended' ? 'unsuspend' : 'suspend';
     busy = true;
     try {
-      user = await post<Other>(`/users/${encodeURIComponent(user.id)}/${action}`, { reason: reason.trim() });
+      const done = await post<Other>(`/users/${encodeURIComponent(user.id)}/${action}`, { reason: reason.trim() });
+      // Show the answer only if the box still names this user.
+      if (email.trim() === foundFor) user = done;
       note = action === 'suspend' ? 'Suspended. The user is told by a notice.' : 'Unsuspended.';
       reason = '';
     } catch (e) {
@@ -78,7 +90,9 @@
     if (errors.name || errors.why) return;
     busy = true;
     try {
-      user = await post<Other>(`/users/${encodeURIComponent(user.id)}/identity-correction`, { reason: why.trim(), legal_name: name.trim() });
+      const done = await post<Other>(`/users/${encodeURIComponent(user.id)}/identity-correction`, { reason: why.trim(), legal_name: name.trim() });
+      // Show the answer only if the box still names this user.
+      if (email.trim() === foundFor) user = done;
       note = 'Identity corrected and audited.';
       name = why = '';
     } catch (e) {

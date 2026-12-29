@@ -46,6 +46,7 @@
   // The email the user was found for. When the email box changes, that user is
   // no longer the one meant, so Grant needs Find again.
   let foundFor = $state('');
+  let lookups = 0;
   $effect(() => {
     if (found && email.trim() !== foundFor) found = null;
   });
@@ -119,16 +120,23 @@
       errors = { email: 'Enter the exact email address.' };
       return;
     }
+    // The email this lookup is for, kept before the call: the box may change while
+    // the answer is on its way. An answer for an email no longer in the box, or for
+    // an older Find, is dropped, so the user shown is always the one the box names.
+    const asked = email.trim();
+    const n = ++lookups;
     busy = true;
     try {
-      const u = await post<{ id: string; name: string | null }>('/users/search', { email: email.trim() });
+      const u = await post<{ id: string; name: string | null }>('/users/search', { email: asked });
+      if (n !== lookups || email.trim() !== asked) return;
       found = u;
-      foundFor = email.trim();
-      names = { ...names, [u.id]: u.name ?? email.trim() };
+      foundFor = asked;
+      names = { ...names, [u.id]: u.name ?? asked };
     } catch (e) {
+      if (n !== lookups || email.trim() !== asked) return;
       errors = { email: e instanceof ApiError && e.status === 404 ? 'No user has that email.' : (fieldErrors(e).email ?? message(e)) };
     } finally {
-      busy = false;
+      if (n === lookups) busy = false;
     }
   }
 
@@ -144,14 +152,17 @@
       errors = { scope: `Enter the ${scopeHint[grantType].toLowerCase()}.` };
       return;
     }
+    // Who and what, kept before the call: the form may change while it runs.
+    const to = found.id;
+    const what = role;
     busy = true;
     try {
       const made = await post<Grant[]>('/role-grants', {
-        user: found.id,
-        roles: [role],
+        user: to,
+        roles: [what],
         scope: { type: grantType, id: grantType === 'platform' ? null : grantId.trim() }
       });
-      note = `Granted ${role} to ${who(found.id)}${role === 'learner' ? '. They are now enrolled in the run.' : '.'}`;
+      note = `Granted ${what} to ${who(to)}${what === 'learner' ? '. They are now enrolled in the run.' : '.'}`;
       // Show the new grant if it is at the scope being listed.
       if (made.some((g) => g.scope.type === applied.type)) await refresh();
     } catch (e) {

@@ -51,7 +51,9 @@
   }
 
   const reads = latestRead();
-  async function refresh() {
+  // keep: the form as it was sent. After a save or an action the form is
+  // refilled only if nothing was typed while the call was out.
+  async function refresh(keep?: string) {
     const current = reads.start();
     loading = true;
     error = '';
@@ -61,7 +63,7 @@
       if (!current()) return;
       run = reply.data;
       etag = reply.etag;
-      fill(reply.data);
+      if (keep === undefined || JSON.stringify(form) === keep) fill(reply.data);
       error = '';
       missing = false;
     } catch (e) {
@@ -88,13 +90,15 @@
     const stillHere = () => mounted && currentAuth(auth) && id === route;
     errors = needsReason.includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {};
     if (errors.reason) return say(`422 validation: ${errors.reason}`);
+    const why = reason;
+    const sent = JSON.stringify(form);
     busy = true;
     try {
-      await request('POST', `/runs/${run.id}/${a}`, needsReason.includes(a) ? { body: { reason: reason.trim() } } : {});
+      await request('POST', `/runs/${run.id}/${a}`, needsReason.includes(a) ? { body: { reason: why.trim() } } : {});
       if (!stillHere()) return;
       say(`${label[a]}: done.`);
-      reason = '';
-      await refresh();
+      if (reason === why) reason = '';
+      await refresh(sent);
     } catch (e) {
       if (!stillHere()) return;
       errors = fieldErrors(e);
@@ -132,13 +136,14 @@
     if (audience !== run.access_audience) body.access_audience = audience;
     if (!Object.keys(body).length) return say('Nothing changed.');
 
+    const sent = JSON.stringify(form);
     busy = true;
     try {
       const before = run.status;
       const reply = await request<Run>('PATCH', `/runs/${run.id}`, { body, ifMatch: etag, mergePatch: true });
       if (!stillHere()) return;
       say(`Saved.${reply.data.status !== before ? ` The new dates moved the status to ${reply.data.status}.` : ''}`);
-      await refresh();
+      await refresh(sent);
     } catch (err) {
       if (!stillHere()) return;
       errors = fieldErrors(err);

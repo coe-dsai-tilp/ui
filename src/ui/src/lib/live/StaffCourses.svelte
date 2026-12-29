@@ -83,9 +83,11 @@
     note = '';
     busy = true;
     try {
-      const c = await post<Course>(`/orgs/${encodeURIComponent(org.id)}/courses`, { slug: slug.trim(), title: title.trim(), summary: summary.trim() });
+      const sent = { slug: slug.trim(), title: title.trim(), summary: summary.trim() };
+      const c = await post<Course>(`/orgs/${encodeURIComponent(org.id)}/courses`, sent);
       note = `Created ${c.title}. It stays out of the public catalogue until it has a current run.`;
-      slug = title = summary = '';
+      // Clear the form only if nothing was typed into it while the call ran.
+      if (slug.trim() === sent.slug && title.trim() === sent.title && summary.trim() === sent.summary) slug = title = summary = '';
       await refresh();
     } catch (e) {
       const f = fieldErrors(e);
@@ -132,7 +134,8 @@
       }
       const reply = await request<Course>('PATCH', `/courses/${encodeURIComponent(c.slug)}`, { body: { title: editTitle.trim(), summary: editSummary.trim() }, ifMatch: editEtag, mergePatch: true });
       courses = courses.map((x) => (x.id === c.id ? { ...x, ...reply.data } : x));
-      open = '';
+      // Close the form only if it is still this course's: another row may be open now.
+      if (open === c.id) open = '';
     } catch (e) {
       if (e instanceof ApiError && e.status === 412) {
         rowErrors = { form: 'Someone changed this course after you opened it. Open Edit again to see the current version, then save.' };
@@ -154,9 +157,11 @@
     }
     busy = true;
     try {
-      const reply = await post<Run>(`/courses/${encodeURIComponent(c.slug)}/runs`, { name: runName.trim() });
-      made = reply;
-      runName = '';
+      const sentName = runName.trim();
+      const reply = await post<Run>(`/courses/${encodeURIComponent(c.slug)}/runs`, { name: sentName });
+      // The new run shows under the course it was made for, if that row is still open.
+      if (open === c.id) made = reply;
+      if (runName.trim() === sentName) runName = '';
     } catch (e) {
       const f = fieldErrors(e);
       rowErrors = Object.keys(f).length ? f : { form: message(e) };

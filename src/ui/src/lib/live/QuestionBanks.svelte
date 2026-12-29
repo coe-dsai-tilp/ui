@@ -25,6 +25,7 @@
     const current = reads.start();
     const c = applied;
     detail = null;
+    shows++;
     if (!session.me?.id || !c) return;
     loading = true;
     all<QuestionBankVersionSummary>(`/courses/${encodeURIComponent(c)}/question-bank/versions`)
@@ -42,11 +43,16 @@
     return () => reads.invalidate();
   });
 
+  // Only the last version clicked, for the course still shown, is used.
+  let shows = 0;
   async function show(v: QuestionBankVersionSummary) {
+    const n = ++shows;
+    const c = applied;
     try {
-      detail = await get<QuestionBankVersion>(`/courses/${encodeURIComponent(applied)}/question-bank/versions/${v.version_no}`);
+      const got = await get<QuestionBankVersion>(`/courses/${encodeURIComponent(c)}/question-bank/versions/${v.version_no}`);
+      if (n === shows && applied === c) detail = got;
     } catch (e) {
-      error = message(e);
+      if (n === shows && applied === c) error = message(e);
     }
   }
 </script>
