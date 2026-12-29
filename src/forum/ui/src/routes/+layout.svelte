@@ -28,6 +28,7 @@
       ['/me', 'My threads', !!session.me],
       ['/queue', 'Work queue', handler()],
       ['/notes', 'Internal notes', notes],
+      ['/infractions', 'Infractions', session.caps.infraction_record],
       ['/grievances/new', 'Complain', !!session.me]
     ] as [string, string, boolean][]).filter((l) => l[2])
   );

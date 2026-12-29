@@ -1,7 +1,8 @@
 <script lang="ts">
   // /notes (ui.md, For handlers): internal notes the caller may read, with a
-  // filter by subject, and "New note" that says who will read it. The audience
-  // form is not designed yet (ui.md), so it is a plain text for now.
+  // filter by subject, and "New note". A note has a Run, an optional subject (a
+  // Run, a lesson, a User, an Enrolment), its readers and its text, and says who
+  // will read it. The author may edit it for 5 minutes.
   import { goto } from '$app/navigation';
   import Page from '#lib/components/Page.svelte';
   import ThreadCard from '#lib/components/ThreadCard.svelte';
@@ -10,37 +11,79 @@
   import Textarea from '#lib/components/Textarea.svelte';
   import Button from '#lib/components/Button.svelte';
   import Note from '#lib/components/Note.svelte';
+  import AudiencePicker from '#lib/components/AudiencePicker.svelte';
   import { api, errorText } from '#lib/forum/api.ts';
   import { session } from '#lib/forum/session.svelte.ts';
-  import type { Thread } from '#lib/forum/types.ts';
+  import type { Person, Thread } from '#lib/forum/types.ts';
 
   let notes: Thread[] = $state([]);
   let loading = $state(true);
   let error = $state('');
   let subject = $state('');
   let writing = $state(false);
-  let n = $state({ run: '', audience: '', title: '', body: '' });
+  let n = $state({ run: '', aboutType: '', aboutRef: '', title: '', body: '' });
+  let readers: Person[] = $state([]);
+  let errs = $state({ readers: '', title: '', body: '', about: '' });
   let busy = $state(false);
+  // After a save with warnings: the new note, and who will not be able to read it.
+  let saved = $state<{ ref: string; warnings: string[] } | null>(null);
 
   $effect(() => {
     if (!session.me) return;
     session.me.id;
+    saved = null;
+    writing = false;
     loading = true;
+    error = '';
     api.list({ type: 'staff_note' })
       .then((t) => (notes = t))
       .catch((e) => (error = errorText(e)))
       .finally(() => (loading = false));
   });
-  const shown = $derived(notes.filter((t) => !subject.trim() || (t.run?.short ?? '').includes(subject.trim()) || t.title.toLowerCase().includes(subject.trim().toLowerCase())));
+  // A reader added clears "Pick at least one reader."; choosing "Nothing in particular" clears the about error.
+  $effect(() => {
+    if (readers.length) errs.readers = '';
+  });
+  $effect(() => {
+    if (!n.aboutType) errs.about = '';
+  });
+  const shown = $derived(notes.filter((t) => {
+    const q = subject.trim().toLowerCase();
+    return !q || (t.run?.short ?? '').includes(q) || t.title.toLowerCase().includes(q) || (t.subject?.ref ?? '').toLowerCase().includes(q);
+  }));
+
+  // The service names a reader by id; show the name that was picked.
+  const warningText = (w: string, picked: Person[]) => picked.reduce((s, p) => s.replace(`user ${p.id}`, p.display_name), w);
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
-    if (!n.title.trim() || !n.body.trim() || !n.audience.trim() || busy) return void (error = 'Fill in who reads it, the title and the note.');
+    if (busy) return;
+    errs = {
+      readers: readers.length ? '' : 'Pick at least one reader.',
+      title: n.title.trim() ? '' : 'Give the note a title.',
+      body: n.body.trim() ? '' : 'Write the note.',
+      about: n.aboutType && !n.aboutRef.trim() ? 'Say which one it is about, or choose "Nothing in particular".' : ''
+    };
+    if (Object.values(errs).some(Boolean)) return;
     busy = true;
     error = '';
+    const sent = [...readers];
     try {
-      const t = await api.create({ type: 'staff_note', run: n.run.trim() || undefined, audience: n.audience.trim(), title: n.title.trim(), body: n.body.trim() });
-      await goto(`/threads/${t.ref}`);
+      const t = await api.create({
+        type: 'staff_note',
+        run: n.run.trim() || undefined,
+        audience: sent.map((p) => p.id),
+        subject: n.aboutType ? { type: n.aboutType, ref: n.aboutRef.trim() } : null,
+        title: n.title.trim(),
+        body: n.body.trim()
+      });
+      if (t.warnings?.length) {
+        saved = { ref: t.ref, warnings: t.warnings.map((w) => warningText(w, sent)) };
+        writing = false;
+        n = { run: '', aboutType: '', aboutRef: '', title: '', body: '' };
+        readers = [];
+        notes = await api.list({ type: 'staff_note' }).catch(() => notes);
+      } else await goto(`/threads/${t.ref}`);
     } catch (err) {
       error = errorText(err);
     } finally {
@@ -57,22 +100,47 @@
     <div class="flex flex-wrap items-end gap-2">
       <label class="block">
         <span class="mb-1.5 block text-[13px] font-semibold">Filter by subject</span>
-        <input class="min-h-11 w-56 rounded-field border border-field bg-card px-3 text-[15px]" placeholder="Run code or title" bind:value={subject} />
+        <input class="min-h-11 w-56 rounded-field border border-field bg-card px-3 text-[15px]" placeholder="Run code, title or subject" bind:value={subject} />
       </label>
-      {#if session.caps.create.includes('staff_note') && !writing}<span class="ml-auto"><Button variant="primary" onclick={() => (writing = true)}>New note</Button></span>{/if}
+      {#if session.caps.create.includes('staff_note') && !writing}<span class="ml-auto"><Button variant="primary" onclick={() => { writing = true; saved = null; }}>New note</Button></span>{/if}
     </div>
+    {#if saved}
+      <Note tone="info">
+        <p class="font-semibold">Note {saved.ref} saved.</p>
+        <p class="mt-1">Some readers you picked hold no staff role at this Run, so they cannot read it:</p>
+        <ul class="mt-1 list-disc pl-5">{#each saved.warnings as w (w)}<li>{w}</li>{/each}</ul>
+        <a class="mt-2 inline-block font-semibold underline" href="/threads/{saved.ref}">Open the note</a>
+      </Note>
+    {/if}
     {#if writing}
-      <form class="card space-y-3 rounded-card border border-warn/40 bg-warn-soft/60 p-4 md:p-5" onsubmit={save}>
+      <form class="card space-y-3 rounded-card border border-warn/40 bg-warn-soft/60 p-4 md:p-5" onsubmit={save} novalidate>
         <h2 class="text-base font-bold">New internal note</h2>
-        <Input label="About the Run (code, optional)" placeholder="b71-001" bind:value={n.run} />
-        <Input label="Who reads it" placeholder="For example: the authors of this Run" bind:value={n.audience} />
-        <Input label="Title" bind:value={n.title} />
-        <Textarea label="Note" bind:value={n.body} />
-        <p class="text-[13px] font-semibold text-warn">Only the people you name above, and staff who read notes, see this.</p>
+        <Input label="Run (code)" hint="The Run the note belongs to. Leave empty only if you are course or platform staff." placeholder="b71-001" bind:value={n.run} />
+        <div class="grid gap-3 sm:grid-cols-[12rem_1fr]">
+          <label class="block">
+            <span class="mb-1.5 block text-[13px] font-semibold">About</span>
+            <select class="min-h-11 w-full rounded-field border border-field bg-card px-3 text-[15px]" bind:value={n.aboutType}>
+              <option value="">Nothing in particular</option>
+              <option value="run">A Run</option>
+              <option value="item">A lesson</option>
+              <option value="user">A person</option>
+              <option value="enrolment">An enrolment</option>
+            </select>
+          </label>
+          {#if n.aboutType}
+            <Input label={n.aboutType === 'user' ? 'Their user id' : n.aboutType === 'item' ? 'Lesson id' : n.aboutType === 'run' ? 'Run code' : 'Enrolment id'} error={errs.about} oninput={() => (errs.about = '')} bind:value={n.aboutRef} />
+          {/if}
+        </div>
+        <AudiencePicker bind:value={readers} run={n.run} subject={n.aboutType === 'user' ? n.aboutRef : ''} error={errs.readers} />
+        <Input label="Title" maxlength={200} error={errs.title} oninput={() => (errs.title = '')} bind:value={n.title} />
+        <Textarea label="Note" maxlength={10000} error={errs.body} oninput={() => (errs.body = '')} bind:value={n.body} />
+        <p class="text-[13px] font-semibold text-warn">Only the readers you picked, and staff who read notes, see this.</p>
+        {#if error}<Note tone="alert">{error}</Note>{/if}
         <div class="flex gap-2"><Button variant="primary" type="submit" disabled={busy}>Save note</Button><Button onclick={() => (writing = false)}>Cancel</Button></div>
       </form>
+    {:else if error}
+      <Note tone="alert">{error}</Note>
     {/if}
-    {#if error}<Note tone="alert">{error}</Note>{/if}
     {#if loading}
       <p class="text-sm text-muted">Loading...</p>
     {:else if shown.length}

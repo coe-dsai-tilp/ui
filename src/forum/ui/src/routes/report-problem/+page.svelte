@@ -9,8 +9,9 @@
   import Button from '#lib/components/Button.svelte';
   import Note from '#lib/components/Note.svelte';
   import SignInNeeded from '#lib/components/SignInNeeded.svelte';
+  import FilePicker from '#lib/components/FilePicker.svelte';
   import { api, errorText } from '#lib/forum/api.ts';
-  import { session } from '#lib/forum/session.svelte.ts';
+  import { flash, session } from '#lib/forum/session.svelte.ts';
 
   const run = page.url.searchParams.get('run') ?? '';
   const item = page.url.searchParams.get('item') ?? '';
@@ -20,6 +21,7 @@
   let errs = $state({ title: '', body: '' });
   let error = $state('');
   let busy = $state(false);
+  let file: File | null = $state(null);
 
   $effect(() => {
     if (run) api.runName({ id: run, short: run }).then((r) => (runName = r.name ?? run));
@@ -33,6 +35,8 @@
     error = '';
     try {
       const t = await api.create({ type: 'content_report', run, title: title.trim(), body: body.trim(), subject: item ? { type: 'item', ref: item } : null });
+      // The report is sent first; a file that fails does not undo it.
+      if (file) await api.attach(t.ref, file).catch((e) => Object.assign(flash, { text: `Your report was sent, but the file was not attached: ${errorText(e)}`, tone: 'alert' }));
       await goto(`/threads/${t.ref}`);
     } catch (err) {
       error = errorText(err);
@@ -54,9 +58,9 @@
         {#if item}<div class="flex gap-2"><dt class="text-muted">Lesson</dt><dd class="font-mono">{item}</dd></div>{/if}
       </dl>
       <p class="rounded-field bg-page px-3 py-2 text-[13px]">Who sees this: you and the authors of this Run.</p>
-      <Input label="What is wrong" placeholder="For example: no captions on the video" maxlength={200} error={errs.title} bind:value={title} />
-      <Textarea label="Details" hint="Where in the lesson, and what you expected." error={errs.body} bind:value={body} />
-      <p class="text-xs text-muted">Attaching a file is not connected yet.</p>
+      <Input label="What is wrong" placeholder="For example: no captions on the video" maxlength={200} error={errs.title} oninput={() => (errs.title = '')} bind:value={title} />
+      <Textarea label="Details" hint="Where in the lesson, and what you expected." error={errs.body} oninput={() => (errs.body = '')} bind:value={body} />
+      <FilePicker bind:file />
       {#if error}<Note tone="alert">{error}</Note>{/if}
       <Button variant="primary" type="submit" disabled={busy}>Send report</Button>
     </form>

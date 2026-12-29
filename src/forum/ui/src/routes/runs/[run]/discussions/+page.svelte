@@ -12,11 +12,11 @@
   import Note from '#lib/components/Note.svelte';
   import { api, errorText, PLATFORM } from '#lib/forum/api.ts';
   import { session } from '#lib/forum/session.svelte.ts';
-  import type { Caps, RunRef, Thread } from '#lib/forum/types.ts';
+  import { noCaps, type Caps, type RunRef, type Thread } from '#lib/forum/types.ts';
 
   const short = $derived(page.params.run ?? '');
   let run: RunRef = $state({ id: '' });
-  let caps: Caps = $state({ create: [], handle: [], suspended: false });
+  let caps: Caps = $state(noCaps());
   let threads: Thread[] = $state([]);
   let loading = $state(true);
   let error = $state('');
@@ -85,8 +85,8 @@
       <form class="card space-y-3 rounded-card border border-line bg-card p-4 shadow-card md:p-5" onsubmit={post}>
         <h2 class="text-base font-bold">New discussion</h2>
         <p class="text-[13px] text-muted">The learners and staff of this Run will see it, with your display name.</p>
-        <Input label="Title" maxlength={200} error={errs.title} bind:value={title} />
-        <Textarea label="Message" maxlength={10000} error={errs.body} bind:value={body} />
+        <Input label="Title" maxlength={200} error={errs.title} oninput={() => (errs.title = '')} bind:value={title} />
+        <Textarea label="Message" maxlength={10000} error={errs.body} oninput={() => (errs.body = '')} bind:value={body} />
         <div class="flex flex-wrap gap-2">
           <Button variant="primary" type="submit" disabled={busy}>Post</Button>
           <Button onclick={() => (writing = false)}>Cancel</Button>

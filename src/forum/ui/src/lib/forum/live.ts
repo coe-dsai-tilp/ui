@@ -1,11 +1,11 @@
-// Live client: the forum service (api repo, branch forums, /forum/api/v1) and,
-// for who is signed in and the names of Runs, the Core API.
+// Live client: the forum service (api repo, final-api / forums, /forum/api/v1, on
+// pgdb's forum database) and, for who is signed in, names and Runs, the Core API.
 //
-// The service answers in a flatter shape than docs/forum/api.md (author_id and
-// author_name instead of author, run_id instead of run, no can, no reply_count).
-// thread() and reply() accept both, so the screens follow the design.
-import type { Caps, ForumEvent, ListFilter, NewThread, Person, Reply, RunRef, Thread } from './types.ts';
-import { isLive } from './types.ts';
+// The service answers flat (author_id and author_name, run_id, assignee_id ...).
+// thread() and reply() turn that into the shapes of types.ts, so the screens follow
+// docs/forum/ui.md. can, the ETags and the names come from the service.
+import type { Attachment, Caps, ForumEvent, Infraction, ListFilter, NewInfraction, NewThread, Person, Reply, RunRef, Thread } from './types.ts';
+import { isLive, isUuid } from './types.ts';
 
 export const FORUM = String(import.meta.env.VITE_FORUM_API_URL ?? '').replace(/\/+$/, '');
 export const CORE = String(import.meta.env.VITE_CORE_API_URL ?? '').replace(/\/+$/, '');
@@ -24,33 +24,41 @@ export class ForumError extends Error {
   }
 }
 
-// Words for a problem of the service (api.md section 5), by its type.
+// Words for a problem of the service (api.md section 5), by its type. Where the
+// service's own detail says more (who may not do what, an appeal already open),
+// it is shown as it comes.
 function words(status: number, type: string, p: Record<string, unknown>): string {
   const errors = (p.errors as { message?: string }[] | undefined) ?? [];
+  const detail = typeof p.detail === 'string' && p.detail.trim() ? p.detail.trim() : '';
   switch (type) {
     case 'not-found': return 'Not found. The thread does not exist, or you may not see it.';
     case 'thread-closed': return 'This thread is closed to replies.';
-    case 'invalid-transition': return 'That change of status is not allowed now.';
+    case 'invalid-transition': return detail || 'That change is not allowed now.';
     case 'target-not-found': return 'The post you report is not in this Run, or you cannot see it.';
     case 'unauthenticated': return 'Your sign-in is no longer valid. Sign in again.';
     case 'user-suspended': return 'Your account is suspended. You can still file and follow your own grievances.';
     case 'user-erased': return 'This account was erased.';
-    case 'precondition-failed': return 'Someone changed this thread meanwhile. It was loaded again: check and try once more.';
+    case 'precondition-failed': return 'Someone changed this meanwhile. It was loaded again: check and try once more.';
+    case 'precondition-required': return 'The page had no version of this to send. Reload and try again.';
     case 'rate-limited': return 'Too many posts. Wait a minute and try again.';
+    case 'idempotency-in-progress': return 'The same request is still being sent. Wait a moment.';
     case 'service-unavailable': return 'The forum cannot reach Core right now, so it shows nothing. Try again soon.';
-    case 'validation': return errors[0]?.message ?? String(p.detail ?? 'Check the form.');
-    case 'forbidden': return 'You may not do that.';
+    case 'validation': return errors[0]?.message ?? (detail || 'Check the form.');
+    case 'forbidden': return detail || 'You may not do that.';
+    case 'service-unavailable-storage': return 'Files cannot be attached right now: the file storage is not set up.';
   }
-  return String(p.detail ?? p.title ?? `The forum answered ${status}.`);
+  return detail || String(p.title ?? `The forum answered ${status}.`);
 }
 
+// The version of each thread and infraction last read, for If-Match.
 const etags = new Map<string, string>();
 
-async function call<T>(base: string, path: string, init: RequestInit & { match?: string } = {}): Promise<{ data: T; etag: string | null }> {
+type Init = RequestInit & { match?: string; idempotent?: boolean };
+async function call<T>(base: string, path: string, init: Init = {}): Promise<{ data: T; etag: string | null }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (init.body) headers['Content-Type'] = 'application/json';
   if (token.get()) headers.Authorization = `Bearer ${token.get()}`;
-  if (init.method === 'POST' && /\/(threads|replies|attachments)$/.test(path)) headers['Idempotency-Key'] = crypto.randomUUID();
+  if (init.idempotent) headers['Idempotency-Key'] = crypto.randomUUID();
   if (init.match) headers['If-Match'] = init.match;
   let res: Response;
   try {
@@ -67,27 +75,67 @@ async function call<T>(base: string, path: string, init: RequestInit & { match?:
   }
   if (!res.ok) {
     const p = (data ?? {}) as Record<string, unknown>;
-    const type = String(p.type ?? '').split('/').pop() ?? '';
+    let type = String(p.type ?? '').split('/').pop() ?? '';
+    if (type === 'service-unavailable' && /attachment|storage/i.test(String(p.detail ?? ''))) type = 'service-unavailable-storage';
     throw new ForumError(res.status, type, words(res.status, type, p));
   }
   return { data: data as T, etag: res.headers.get('ETag') };
 }
-const forum = <T>(path: string, init?: RequestInit & { match?: string }) => call<T>(FORUM, path, init);
-const core = <T>(path: string) => call<T>(CORE, path);
+const forum = <T>(path: string, init?: Init) => call<T>(FORUM, path, init);
+const core = <T>(path: string, init?: Init) => call<T>(CORE, path, init);
+const post = (body: unknown, more: Init = {}): Init => ({ method: 'POST', body: JSON.stringify(body), ...more });
+
+// ---- Names ----
+// Every name the service or Core gave is kept, so an id elsewhere (a note's
+// readers, an event) can be shown by name. Core's /users/lookup is asked for the
+// rest; it answers only for the people the caller may see.
+const known = new Map<string, string>();
+const remember = (id: unknown, name: unknown) => {
+  if (typeof id === 'string' && id && typeof name === 'string' && name.trim()) known.set(id, name);
+};
+export const unnamed = (id: string) => `User ${id.slice(-6)}`;
+const person = (id: unknown, name: unknown, fallback = 'Unknown user'): Person => {
+  remember(id, name);
+  const key = String(id ?? '');
+  return { id: key, display_name: (typeof name === 'string' && name.trim()) || known.get(key) || fallback };
+};
+const askedCore = new Set<string>();
+async function lookup(ids: string[]): Promise<void> {
+  const want = [...new Set(ids)].filter((id) => isUuid(id) && !known.has(id) && !askedCore.has(id)).slice(0, 100);
+  if (!want.length || !CORE) return;
+  want.forEach((id) => askedCore.add(id));
+  try {
+    const { data } = await core<{ items: { id: string; display_name: string }[] }>('/users/lookup', post({ ids: want }));
+    for (const u of data.items ?? []) remember(u.id, u.display_name);
+  } catch {
+    // Not allowed or not reachable: the ids are shown in short.
+  }
+}
+const named = (id: string): Person => ({ id, display_name: known.get(id) ?? unnamed(id) });
+
+// ---- Shapes ----
 
 type Raw = Record<string, unknown> & { id: string; ref: string };
-const person = (id: unknown, name: unknown): Person => ({ id: String(id ?? ''), display_name: String(name ?? 'Unknown user') });
 
-// Caps of the caller, per Run, for the can flags the service does not send.
+// Caps of the caller, per Run, for a thread that comes without can (none should now).
 let meNow: Person | null = null;
 const capCache = new Map<string, Promise<Caps>>();
 function capsFor(run?: string): Promise<Caps> {
   const key = run ?? '';
-  if (!capCache.has(key)) capCache.set(key, forum<Caps>(`/me/capabilities${run ? `?run=${encodeURIComponent(run)}` : ''}`).then((r) => r.data));
+  if (!capCache.has(key))
+    capCache.set(key, forum<Caps>(`/me/capabilities${run ? `?run=${encodeURIComponent(run)}` : ''}`).then((r) => ({ ...r.data, infraction_record: !!r.data.infraction_record })));
   return capCache.get(key)!;
 }
 
 async function thread(raw: Raw): Promise<Thread> {
+  const audienceIds = Array.isArray(raw.audience) ? (raw.audience as unknown[]).map(String) : [];
+  const partIds = Array.isArray(raw.participants) ? (raw.participants as unknown[]).map(String) : [];
+  const rp = raw.reported_post as Record<string, unknown> | undefined | null;
+  if (rp) remember(rp.author_id, rp.author_name);
+  await lookup([...audienceIds, ...partIds, ...(rp?.author_id ? [String(rp.author_id)] : [])]);
+  // reported_post has no author_name: for a reported thread, its own answer has it.
+  if (rp?.author_id && !known.has(String(rp.author_id)) && raw.target_thread_id)
+    await forum<Raw>(`/threads/${encodeURIComponent(String(raw.target_thread_id))}`).then(({ data }) => remember(data.author_id, data.author_name)).catch(() => {});
   const t: Thread = {
     id: raw.id,
     ref: raw.ref,
@@ -95,13 +143,14 @@ async function thread(raw: Raw): Promise<Thread> {
     run: (raw.run as RunRef | null) ?? (raw.run_id ? { id: String(raw.run_id) } : null),
     subject: (raw.subject as Thread['subject']) ?? (raw.subject_type ? { type: String(raw.subject_type), ref: String(raw.subject_ref) } : null),
     target: (raw.target as Thread['target']) ?? (raw.target_reply_id ? { kind: 'reply', id: String(raw.target_reply_id) } : raw.target_thread_id ? { kind: 'thread', id: String(raw.target_thread_id) } : null),
-    audience: (raw.audience as string | null) ?? null,
+    audience: audienceIds.map(named),
     author: (raw.author as Person) ?? person(raw.author_id, raw.author_name),
-    participants: (raw.participants as string[]) ?? [],
+    participants: partIds,
+    participant_people: partIds.map(named),
     title: String(raw.title ?? ''),
     body: String(raw.body ?? ''),
     status: String(raw.status),
-    assignee: (raw.assignee as Person | null) ?? (raw.assignee_id ? person(raw.assignee_id, raw.assignee_name ?? 'Assigned') : null),
+    assignee: (raw.assignee as Person | null) ?? (raw.assignee_id ? person(raw.assignee_id, raw.assignee_name, 'Assigned') : null),
     ack_due_at: (raw.ack_due_at as string) ?? null,
     due_at: (raw.due_at as string) ?? null,
     acknowledged_at: (raw.acknowledged_at as string) ?? null,
@@ -109,14 +158,20 @@ async function thread(raw: Raw): Promise<Thread> {
     resolved_at: (raw.resolved_at as string) ?? null,
     closed_at: (raw.closed_at as string) ?? null,
     edited_at: (raw.edited_at as string) ?? null,
-    reply_count: (raw.reply_count as number) ?? null,
+    reply_count: typeof raw.reply_count === 'number' ? raw.reply_count : null,
     last_activity_at: String(raw.last_activity_at ?? raw.created_at),
     created_at: String(raw.created_at),
-    can: raw.can as Thread['can']
+    can: raw.can as Thread['can'],
+    reported_post: rp
+      ? { author: rp.author_id ? named(String(rp.author_id)) : { id: '', display_name: 'The writer' }, title: (rp.title as string) ?? null, body: String(rp.body ?? ''), posted_at: (rp.posted_at as string) ?? null }
+      : null,
+    infraction_id: (raw.infraction_id as string) ?? null,
+    warnings: Array.isArray(raw.warnings) ? (raw.warnings as unknown[]).map(String) : undefined
   };
+  if (t.reported_post && t.target) t.target = { ...t.target, excerpt: t.reported_post.body };
   if (!t.can) {
-    // The service sends no can (api.md asks for it), so it is worked out from
-    // GET /me/capabilities. Only for the buttons: the service still decides.
+    // Older service builds send no can: work it out from /me/capabilities, for
+    // the buttons only. The service still decides.
     const caps = await capsFor(t.run?.id);
     const mine = !!meNow && t.author.id === meNow.id;
     const handle = caps.handle.includes(t.type);
@@ -139,8 +194,26 @@ const reply = (raw: Record<string, unknown>): Reply => ({
   internal: !!raw.internal,
   status: (raw.status as Reply['status']) ?? 'visible',
   edited_at: (raw.edited_at as string) ?? null,
-  created_at: String(raw.created_at)
+  created_at: String(raw.created_at),
+  etag: (raw.etag as string) ?? null,
+  can: raw.can ? { edit: !!(raw.can as Record<string, unknown>).edit, moderate: !!(raw.can as Record<string, unknown>).moderate } : undefined
 });
+
+function infraction(raw: Record<string, unknown>): Infraction {
+  return {
+    id: String(raw.id),
+    ref: String(raw.ref),
+    user: person(raw.user_id, raw.user_name),
+    run_id: (raw.run_id as string) ?? null,
+    report_id: (raw.report_id as string) ?? null,
+    reason: raw.reason as Infraction['reason'],
+    body: String(raw.body ?? ''),
+    recorded_by: person(raw.recorded_by, raw.recorded_by_name),
+    status: raw.status === 'overturned' ? 'overturned' : 'active',
+    overturned_at: (raw.overturned_at as string) ?? null,
+    created_at: String(raw.created_at)
+  };
+}
 
 async function pages<T>(path: string, cap = 10): Promise<T[]> {
   const out: T[] = [];
@@ -155,7 +228,7 @@ async function pages<T>(path: string, cap = 10): Promise<T[]> {
   return out;
 }
 
-// The service's list filter takes a Run's UUID, not its short form.
+// A Run by its UUID or short form, with its name, from Core.
 const runIds = new Map<string, RunRef>();
 async function runRef(run: string): Promise<RunRef> {
   if (runIds.has(run)) return runIds.get(run)!;
@@ -166,14 +239,20 @@ async function runRef(run: string): Promise<RunRef> {
   return r;
 }
 
+const refIds = new Map<string, string>();
 async function load(ref: string): Promise<Thread> {
   const { data, etag } = await forum<Raw>(`/threads/${encodeURIComponent(ref)}`);
+  refIds.set(data.ref, data.id);
   if (etag) etags.set(data.id, etag);
   return thread(data);
 }
-async function change(ref: string, path: string, body: unknown): Promise<Thread> {
-  const t = await load(ref);
-  const { data, etag } = await forum<Raw>(`/threads/${encodeURIComponent(t.id)}${path}`, { method: path ? 'POST' : 'PATCH', body: JSON.stringify(body), match: etags.get(t.id) });
+// A change to a thread sends the version this page last read (If-Match). If
+// someone changed it since, the service answers 412 and the page loads again,
+// so a handler never decides on a thread they have not seen.
+async function change(ref: string, path: string, body: unknown, method = 'POST'): Promise<Thread> {
+  const id = refIds.get(ref) ?? (await load(ref)).id;
+  if (!etags.has(id)) await load(ref);
+  const { data, etag } = await forum<Raw>(`/threads/${encodeURIComponent(id)}${path}`, { method, body: JSON.stringify(body), match: etags.get(id) });
   if (etag) etags.set(data.id, etag);
   return thread(data);
 }
@@ -183,24 +262,27 @@ export const liveApi = {
     if (!token.get()) return (meNow = null);
     const { data } = await core<{ id: string; display_name: string | null; email: string }>('/users/me');
     capCache.clear();
-    return (meNow = { id: data.id, display_name: data.display_name ?? data.email });
+    meNow = { id: data.id, display_name: data.display_name ?? data.email };
+    remember(meNow.id, meNow.display_name);
+    return meNow;
   },
   // Without a Run, the service answers for the platform only. A Run's authors
-  // handle its content reports, so their Runs (run.write grants in Core) are
-  // asked too, and the answers merged: this decides which queue tabs show.
+  // handle its content reports, and a Run's moderators its reports, so their Runs
+  // (run-scoped grants in Core) are asked too, and the answers merged: this
+  // decides which queue tabs and links show.
   async caps(run?: string): Promise<Caps> {
     const base = await capsFor(run);
     if (run || !token.get()) return base;
     let ids: string[] = [];
     try {
-      const { data } = await core<{ items: { permission: string; scope: { type: string; id: string | null } }[] }>('/users/me/permissions?names=run.write');
+      const { data } = await core<{ items: { permission: string; scope: { type: string; id: string | null } }[] }>('/users/me/permissions?names=run.write,report.handle,infraction.record,note.create');
       ids = [...new Set(data.items.filter((g) => g.scope.type === 'run' && g.scope.id).map((g) => g.scope.id!))];
     } catch {
       return base;
     }
     const all = await Promise.all(ids.slice(0, 20).map((id) => capsFor(id).catch(() => base)));
     const merge = (k: 'create' | 'handle') => [...new Set([base, ...all].flatMap((c) => c[k]))];
-    return { create: base.create, handle: merge('handle'), suspended: base.suspended };
+    return { create: merge('create'), handle: merge('handle'), suspended: base.suspended, infraction_record: [base, ...all].some((c) => c.infraction_record) };
   },
   async list(f: ListFilter = {}): Promise<Thread[]> {
     const qs = new URLSearchParams();
@@ -208,6 +290,7 @@ export const liveApi = {
     if (f.status) qs.set('status', f.status);
     if (f.q?.trim()) qs.set('q', f.q.trim());
     if (f.run) qs.set('run', (await runRef(f.run)).id);
+    if (f.mine) qs.set('mine', 'true');
     qs.set('limit', '50');
     const raw = await pages<Raw>(`/threads?${qs}`);
     return Promise.all(raw.map(thread));
@@ -220,31 +303,156 @@ export const liveApi = {
   async events(ref: string): Promise<ForumEvent[]> {
     const t = await load(ref);
     const raw = await pages<Record<string, unknown>>(`/threads/${t.id}/events?limit=50`);
-    return raw.map((e) => ({
-      id: String(e.id),
-      actor: (e.actor as Person) ?? (e.actor_id ? person(e.actor_id, e.actor_name ?? '') : null),
-      action: String(e.action),
-      detail: (e.detail as Record<string, unknown>) ?? {},
-      at: String(e.at ?? e.created_at ?? e.occurred_at)
-    }));
+    return raw.map((e) => {
+      const names = (e.names as Record<string, string> | undefined) ?? {};
+      for (const [id, n] of Object.entries(names)) remember(id, n);
+      return {
+        id: String(e.id),
+        actor: (e.actor as Person) ?? (e.actor_id ? person(e.actor_id, e.actor_name, 'Someone') : null),
+        action: String(e.action),
+        detail: (e.detail as Record<string, unknown>) ?? {},
+        names,
+        reply_id: (e.reply_id as string) ?? null,
+        at: String(e.at ?? e.created_at ?? e.occurred_at)
+      };
+    });
   },
   async create(n: NewThread): Promise<Thread> {
-    const { data } = await forum<Raw>('/threads', { method: 'POST', body: JSON.stringify(n) });
+    const body: Record<string, unknown> = { type: n.type, title: n.title, body: n.body };
+    if (n.run) body.run = n.run;
+    if (n.target) body.target = n.target;
+    if (n.subject) body.subject = n.subject;
+    if (n.audience?.length) body.audience = n.audience;
+    if (n.reason) body.reason = n.reason;
+    if (n.infraction_id) body.infraction_id = n.infraction_id;
+    const { data, etag } = await forum<Raw>('/threads', post(body, { idempotent: true }));
+    if (etag) etags.set(data.id, etag);
     return thread(data);
   },
   async reply(ref: string, body: string, internal = false): Promise<Reply> {
     const t = await load(ref);
-    const { data } = await forum<Record<string, unknown>>(`/threads/${t.id}/replies`, { method: 'POST', body: JSON.stringify({ body, internal }) });
+    const { data } = await forum<Record<string, unknown>>(`/threads/${t.id}/replies`, post({ body, internal }, { idempotent: true }));
     return reply(data);
   },
-  edit: (ref: string, patch: { title?: string; body?: string }) => change(ref, '', patch),
+  edit: (ref: string, patch: { title?: string; body?: string }) => change(ref, '', patch, 'PATCH'),
   status: (ref: string, status: string, resolution?: string) => change(ref, '/status', resolution ? { status, resolution } : { status }),
   assign: (ref: string, assignee: string | null) => change(ref, '/assign', { assignee }),
-  async replyStatus(id: string, status: Reply['status']): Promise<void> {
-    // A reply's ETag comes only with the reply that one wrote, and the list sends
-    // none, so the moderator's change uses If-Match: * (any version).
-    await forum(`/replies/${encodeURIComponent(id)}/status`, { method: 'POST', body: JSON.stringify({ status }), match: '*' });
+  // A reply's own version comes with it in the list: a change made by someone
+  // else meanwhile gives 412, and the page loads again.
+  async replyStatus(r: Pick<Reply, 'id' | 'etag'>, status: Reply['status']): Promise<void> {
+    if (!r.etag) throw new ForumError(428, 'precondition-required', words(428, 'precondition-required', {}));
+    await forum(`/replies/${encodeURIComponent(r.id)}/status`, { method: 'POST', body: JSON.stringify({ status }), match: r.etag });
   },
+  async editReply(r: Pick<Reply, 'id' | 'etag'>, body: string): Promise<void> {
+    if (!r.etag) throw new ForumError(428, 'precondition-required', words(428, 'precondition-required', {}));
+    await forum(`/replies/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: JSON.stringify({ body }), match: r.etag });
+  },
+
+  // ---- Invited people (handlers only; not on discussions or notes) ----
+  setParticipants: (ref: string, users: string[]) => change(ref, '/participants', { users }, 'PUT'),
+
+  // ---- Files ----
+  async attachments(ref: string): Promise<Attachment[]> {
+    const t = await load(ref);
+    const { data } = await forum<{ items: Attachment[] }>(`/threads/${t.id}/attachments`);
+    return data.items ?? [];
+  },
+  // Ask the service for an upload, then send the file to the storage URL it gives.
+  // The file stays "pending" until the scanner marks it clean.
+  async attach(ref: string, file: File, replyId?: string): Promise<Attachment> {
+    const t = await load(ref);
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+    const body = { name: file.name, content_type: file.type, size_bytes: file.size, sha256, ...(replyId ? { reply_id: replyId } : {}) };
+    const { data } = await forum<{ attachment: Attachment; upload: { url: string; method: string; headers?: Record<string, string> } }>(`/threads/${t.id}/attachments`, post(body, { idempotent: true }));
+    let res: Response;
+    try {
+      res = await fetch(data.upload.url, { method: data.upload.method || 'PUT', headers: data.upload.headers ?? {}, body: file });
+    } catch {
+      throw new ForumError(0, 'network', 'The file could not be sent to the file storage. Try again.');
+    }
+    if (!res.ok) throw new ForumError(res.status, 'upload', `The file storage refused the file (${res.status}). Try again.`);
+    return data.attachment;
+  },
+  // A short-lived link, only for a clean file.
+  async download(id: string): Promise<string> {
+    const { data } = await forum<{ url: string }>(`/attachments/${encodeURIComponent(id)}/download`);
+    return data.url;
+  },
+
+  // ---- Infractions ----
+  async infractions(f: { user?: string; run?: string; status?: string } = {}): Promise<Infraction[]> {
+    const qs = new URLSearchParams();
+    if (f.user) qs.set('user', f.user);
+    if (f.run) qs.set('run', f.run);
+    if (f.status) qs.set('status', f.status);
+    qs.set('limit', '50');
+    return (await pages<Record<string, unknown>>(`/infractions?${qs}`)).map(infraction);
+  },
+  async infraction(id: string): Promise<Infraction> {
+    const { data, etag } = await forum<Record<string, unknown>>(`/infractions/${encodeURIComponent(id)}`);
+    if (etag) etags.set(String(data.id), etag);
+    return infraction(data);
+  },
+  async recordInfraction(n: NewInfraction): Promise<Infraction> {
+    const { data, etag } = await forum<Record<string, unknown>>('/infractions', post(n, { idempotent: true }));
+    if (etag) etags.set(String(data.id), etag);
+    return infraction(data);
+  },
+  async overturn(id: string): Promise<Infraction> {
+    const cur = await this.infraction(id);
+    const { data, etag } = await forum<Record<string, unknown>>(`/infractions/${encodeURIComponent(cur.id)}/overturn`, { method: 'POST', match: etags.get(cur.id) });
+    if (etag) etags.set(String(data.id), etag);
+    return infraction(data);
+  },
+
+  // ---- People, for a note's readers ----
+  // Who could read a note in this Run, as far as the caller may know: the Run's
+  // role holders (Core, needs role.read there) and the people of its forum threads.
+  async runPeople(run: string): Promise<Person[]> {
+    const r = await runRef(run);
+    const ids = new Set<string>();
+    try {
+      const { data } = await core<{ items: { user: string }[] }>(`/role-grants?scope_type=run&scope_id=${encodeURIComponent(r.id)}&active=true`);
+      for (const g of data.items ?? []) ids.add(g.user);
+    } catch {
+      // Not allowed: only the forum's own people below.
+    }
+    try {
+      const threads = await this.list({ run: r.id });
+      for (const t of threads) {
+        ids.add(t.author.id);
+        if (t.assignee) ids.add(t.assignee.id);
+        t.audience.forEach((a) => ids.add(a.id));
+      }
+      // And who replied, in its latest discussions (at most 20, one page each).
+      const recent = threads.filter((t) => t.type === 'discussion').slice(0, 20);
+      const lists = await Promise.all(recent.map((t) => forum<{ items: Record<string, unknown>[] }>(`/threads/${t.id}/replies?limit=50`).then((x) => x.data.items).catch(() => [])));
+      for (const raw of lists.flat()) ids.add(reply(raw).author.id);
+    } catch {
+      // Nothing more.
+    }
+    if (meNow) ids.delete(meNow.id);
+    await lookup([...ids]);
+    return [...ids].filter(isUuid).map(named).sort((a, b) => a.display_name.localeCompare(b.display_name));
+  },
+  // An exact email, through Core (needs user.read or a role.grant permission).
+  async findByEmail(email: string): Promise<Person> {
+    try {
+      const { data } = await core<{ id: string; name: string | null }>('/users/search', post({ email: email.trim() }));
+      await lookup([data.id]);
+      return { id: data.id, display_name: known.get(data.id) ?? data.name ?? email.trim() };
+    } catch (e) {
+      if (e instanceof ForumError && e.status === 403) throw new ForumError(403, 'forbidden', 'You may not look people up by email. Pick them from the list, or paste their user id.');
+      if (e instanceof ForumError && e.status === 404) throw new ForumError(404, 'not-found', 'Nobody has that email address.');
+      throw e;
+    }
+  },
+  async person(id: string): Promise<Person> {
+    await lookup([id]);
+    return named(id.trim().toLowerCase());
+  },
+
   async runName(run: RunRef): Promise<RunRef> {
     try {
       return await runRef(run.short ?? run.id);
