@@ -44,6 +44,7 @@
     if (!run || busy || !activeUser() || !onboarded()) return;
     const auth = authSnapshot();
     const target = run.id;
+    const name = run.name;
     const route = id;
     const stillHere = () => mounted && currentAuth(auth) && id === route && run?.id === target;
     busy = true;
@@ -53,7 +54,11 @@
       say(`Enrolled in ${run.name}.`);
       await goto(`/me/enrolments/${e.id}`);
     } catch (e) {
-      if (!stillHere()) return;
+      if (!stillHere()) {
+        // Moved to another page meanwhile: still say that it failed, and for which run.
+        if (currentAuth(auth)) say(`Enrolling in ${name} failed: ${message(e)}`);
+        return;
+      }
       const enrolment = e instanceof ApiError ? (e.problem.enrolment as { id?: string } | undefined) : undefined;
       say(message(e));
       if (enrolment?.id) await goto(`/me/enrolments/${enrolment.id}`);

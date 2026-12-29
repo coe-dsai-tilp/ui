@@ -3,7 +3,7 @@
 Needs Core with Asha enrolled in b71-001 (forum-people.sql of the forum UI),
 this UI with `npm run dev:api` (5173) and the forum UI with `npm run dev:api` (5174).
 """
-import os, re
+import os, re, sys
 from playwright.sync_api import sync_playwright, expect
 BASE = os.getenv("UI_BASE", "http://localhost:5173"); FORUM = os.getenv("FORUM_UI", "http://localhost:5174")
 RUN = "d0000000-0000-4000-8000-000000000003"
@@ -31,3 +31,4 @@ with sync_playwright() as p:
     check("no page errors", lambda: (_ for _ in ()).throw(AssertionError(errs[:3])) if errs else None)
     b.close()
 print(f"\n{passed} passed, {len(failed)} failed"); [print(" -", x) for x in failed]
+sys.exit(1 if failed else 0)

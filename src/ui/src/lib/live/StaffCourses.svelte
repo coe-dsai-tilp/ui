@@ -30,6 +30,8 @@
   let summary = $state('');
   let errors: Record<string, string> = $state({});
   let note = $state('');
+  // A save, Create run or Create course is out. Edit, New run, Cancel and the
+  // organisation wait for it, so its answer, or its failure, is always shown.
   let busy = $state(false);
 
   // Editing one course, or adding a run to it.
@@ -193,7 +195,7 @@
   <Page title="401 unauthenticated"><p><a class="underline" href="/signin?next=/staff/courses">Sign in</a> to manage courses.</p></Page>
 {:else}
   <Page title="Courses" scenarios="04, 14">
-    <Select label="Organisation" options={orgs.map((o) => o.name)} bind:value={orgName} />
+    <Select label="Organisation" options={orgs.map((o) => o.name)} bind:value={orgName} disabled={busy} />
     {#if loading}
       <p>Loading...</p>
     {:else if error}
@@ -204,7 +206,7 @@
           <tr>
             <td><a class="underline" href="/courses/{c.slug}">{c.title}</a></td><td>{c.code}</td>
             <td>{c.current_runs.length || 'None. Hidden from the public catalogue.'}</td>
-            <td><div class="flex flex-wrap gap-2"><Button onclick={() => start(c, 'edit')}>Edit</Button><Button onclick={() => start(c, 'run')}>New run</Button></div></td>
+            <td><div class="flex flex-wrap gap-2"><Button onclick={() => start(c, 'edit')} disabled={busy}>Edit</Button><Button onclick={() => start(c, 'run')} disabled={busy}>New run</Button></div></td>
           </tr>
           {#if open === c.id}
             <tr><td colspan="4">
@@ -212,11 +214,11 @@
                 <Input label="Title" bind:value={editTitle} error={rowErrors.title} disabled={opening || busy} />
                 <Input label="Summary" bind:value={editSummary} error={rowErrors.summary} disabled={opening || busy} />
                 {#if opening}<p class="text-sm" role="status">Loading the current version of the course...</p>{/if}
-                <div class="flex gap-2"><Button onclick={() => saveCourse(c)} disabled={busy || opening}>Save</Button><Button onclick={() => { open = ''; turn++; }}>Cancel</Button></div>
+                <div class="flex gap-2"><Button onclick={() => saveCourse(c)} disabled={busy || opening}>Save</Button><Button onclick={() => { open = ''; turn++; }} disabled={busy}>Cancel</Button></div>
               {:else}
                 <Input label="Run name" bind:value={runName} error={rowErrors.name} />
                 <p class="text-sm">The run starts as a draft and closed. Set its dates and access on its page, then submit it for approval.</p>
-                <div class="flex gap-2"><Button onclick={() => addRun(c)} disabled={busy}>Create run</Button><Button onclick={() => { open = ''; turn++; }}>Cancel</Button></div>
+                <div class="flex gap-2"><Button onclick={() => addRun(c)} disabled={busy}>Create run</Button><Button onclick={() => { open = ''; turn++; }} disabled={busy}>Cancel</Button></div>
                 {#if made}<p class="text-sm" role="status">Created draft run {made.short}. <a class="underline" href="/staff/runs/{made.id}">Open it</a></p>{/if}
               {/if}
               {#if rowErrors.form}<p class="text-sm" role="alert">{rowErrors.form}</p>{/if}

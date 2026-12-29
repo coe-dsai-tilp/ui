@@ -58,7 +58,8 @@
   const stateOf = (itemId: string) => progress.find((p) => p.item_id === itemId)?.state ?? 'not_started';
   const done = $derived(items.filter((i) => stateOf(i.item_id) === 'done').length);
 
-  async function act(run: () => Promise<unknown>, ok: string) {
+  // what: names the action, for a failure shown after the learner moved on.
+  async function act(run: () => Promise<unknown>, ok: string, what: string) {
     if (busy || !activeUser() || e?.status !== 'enrolled') return;
     const auth = authSnapshot();
     const route = id;
@@ -71,6 +72,8 @@
       await refresh();
     } catch (err) {
       if (stillHere()) say(message(err));
+      // Moved to another page meanwhile: still say that it failed, and what failed.
+      else if (currentAuth(auth)) say(`${what} failed: ${message(err)}`);
     } finally {
       busy = false;
     }
@@ -82,9 +85,9 @@
     : String(item.read.reason ?? 'Not available').split('/').pop()!.replaceAll('-', ' ');
   const markDone = (itemId: string) => {
     if (!items.some((item) => item.item_id === itemId && canMark(item))) return;
-    return act(() => put(`/enrolments/${e!.id}/progress/${encodeURIComponent(itemId)}`, { state: 'done' }), `${itemId} marked done.`);
+    return act(() => put(`/enrolments/${e!.id}/progress/${encodeURIComponent(itemId)}`, { state: 'done' }), `${itemId} marked done.`, `Marking ${items.find((i) => i.item_id === itemId)?.title || itemId} done (${e!.run.name})`);
   };
-  const complete = () => act(() => post(`/enrolments/${e!.id}/complete`, { mark_items_done: markAll }), 'Marked complete.');
+  const complete = () => act(() => post(`/enrolments/${e!.id}/complete`, { mark_items_done: markAll }), 'Marked complete.', `Marking ${e!.run.name} complete`);
 </script>
 
 {#if !session.me}

@@ -14,6 +14,8 @@
 
   let action = $state('');
   let applied = $state('');
+  // Each Filter press reads again, even with the same text, so a failed read can be retried.
+  let asks = $state(0);
   let list: AuditEvent[] = $state([]);
   let cursor: string | null = $state(null);
   let loading = $state(true);
@@ -36,6 +38,7 @@
   $effect(() => {
     const current = reads.start();
     const a = applied;
+    void asks;
     if (!session.me?.id) return;
     loading = true;
     // A "Load more" still out belongs to the old filter: its answer is dropped.
@@ -84,7 +87,7 @@
   <Page title="403 forbidden"><p>The audit log needs audit.read, held by log auditors.</p></Page>
 {:else}
   <Page title="Audit events" scenarios="09, 12">
-    <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); applied = action.trim(); }}>
+    <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); applied = action.trim(); asks++; }}>
       <Input label="Filter by action, for example run.approve" type="search" bind:value={action} error={filterError} />
       <Button type="submit">Filter</Button>
     </form>

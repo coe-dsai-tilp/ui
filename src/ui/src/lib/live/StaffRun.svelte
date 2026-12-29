@@ -53,34 +53,36 @@
     access_mode: r.access_mode,
     access_audience: r.access_audience ?? 'all'
   });
-  // sent: the form as it was when a call went out. A field typed in since keeps
-  // what was typed; every other field takes the server's value, so a
-  // colleague's change is never sent back as an edit.
-  function fill(r: Run, sent?: Form) {
-    const next = fromRun(r);
-    for (const k of Object.keys(next) as (keyof Form)[]) if (!sent || form[k] === sent[k]) form[k] = next[k];
+  // The fields are disabled while a save or an action is out, so nothing is
+  // typed meanwhile: after the reload the whole form takes the server's values,
+  // and a colleague's change is never sent back as an edit.
+  function fill(r: Run) {
+    Object.assign(form, fromRun(r));
   }
+  const fieldName: Record<keyof Form, string> = { name: 'name', starts_at: 'starts at', ends_at: 'ends at', enrol_opens_at: 'enrol opens at', enrol_closes_at: 'enrol closes at', capacity: 'capacity', access_mode: 'access mode', access_audience: 'audience' };
+  const shown = (v: string) => (v === '' ? 'empty' : v);
 
   const reads = latestRead();
-  // keep: the form as it was sent. After a save or an action, the fields
-  // typed in while the call was out are kept and the rest are refilled.
-  async function refresh(keep?: Form) {
+  // Whether the run was read: a caller may need to say that it was not.
+  async function refresh(): Promise<boolean> {
     const current = reads.start();
     loading = true;
     error = '';
     missing = false;
     try {
       const reply = await request<Run>('GET', `/runs/${encodeURIComponent(id)}`);
-      if (!current()) return;
+      if (!current()) return false;
       run = reply.data;
       etag = reply.etag;
-      fill(reply.data, keep);
+      fill(reply.data);
       error = '';
       missing = false;
+      return true;
     } catch (e) {
-      if (!current()) return;
+      if (!current()) return false;
       if (e instanceof ApiError && e.status === 404) missing = true;
       else error = message(e);
+      return false;
     } finally {
       if (current()) loading = false;
     }
@@ -102,16 +104,20 @@
     errors = needsReason.includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {};
     if (errors.reason) return say(`422 validation: ${errors.reason}`);
     const why = reason;
-    const sent: Form = { ...form };
+    const what = `${label[a]} (${run.short})`;
     busy = true;
     try {
       await request('POST', `/runs/${run.id}/${a}`, needsReason.includes(a) ? { body: { reason: why.trim() } } : {});
       if (!stillHere()) return;
       say(`${label[a]}: done.`);
       if (reason === why) reason = '';
-      await refresh(sent);
+      await refresh();
     } catch (e) {
-      if (!stillHere()) return;
+      // Moved to another page meanwhile: still say that it failed, and for which run.
+      if (!stillHere()) {
+        if (currentAuth(auth)) say(`${what} failed: ${message(e)}`);
+        return;
+      }
       errors = fieldErrors(e);
       say(message(e));
     } finally {
@@ -147,23 +153,32 @@
     if (audience !== run.access_audience) body.access_audience = audience;
     if (!Object.keys(body).length) return say('Nothing changed.');
 
-    const sent: Form = { ...form };
+    const started = fromRun(run);
+    const mine = { ...form };
+    const what = `Settings of ${run.short}`;
     busy = true;
     try {
       const before = run.status;
       const reply = await request<Run>('PATCH', `/runs/${run.id}`, { body, ifMatch: etag, mergePatch: true });
       if (!stillHere()) return;
       say(`Saved.${reply.data.status !== before ? ` The new dates moved the status to ${reply.data.status}.` : ''}`);
-      await refresh(sent);
+      await refresh();
     } catch (err) {
-      if (!stillHere()) return;
+      if (!stillHere()) {
+        if (currentAuth(auth)) say(`${what} were not saved: ${message(err)}`);
+        return;
+      }
       errors = fieldErrors(err);
-      // 412: someone saved first. Load their version, but keep the fields this
-      // user changed (against the version they started from), and say so.
+      // 412: someone saved first. Load their version and say what was not
+      // saved: each field this user changed, with what they typed and its value now.
       if (err instanceof ApiError && err.status === 412) {
-        const started = run ? fromRun(run) : undefined;
-        await refresh(started);
-        say('412 precondition-failed: someone saved this run first. Their version is loaded, and the fields you changed are kept: check them and save again.');
+        const changed = (Object.keys(started) as (keyof Form)[]).filter((k) => mine[k] !== started[k]);
+        if (!(await refresh())) {
+          say(`412 precondition-failed: someone saved this run first, and their version could not be loaded (${error || 'see above'}). Reload the page before saving again.`);
+        } else {
+          const list = changed.map((k) => `${fieldName[k]} (you typed ${shown(mine[k])}, now ${shown(form[k])})`).join('; ');
+          say(`412 precondition-failed: someone saved this run first. Their version is loaded, so your changes were not saved${list ? `: ${list}` : ''}. Make them again and save.`);
+        }
       } else say(message(err));
     } finally {
       busy = false;
@@ -204,16 +219,16 @@
     </Box>
     {#if may('run.write', run)}
       <Box title="Settings">
-        <Input label="Name" bind:value={form.name} error={errors.name} />
+        <Input label="Name" bind:value={form.name} error={errors.name} disabled={busy} />
         <fieldset class="grid gap-x-4 gap-y-2 md:grid-cols-2">
           <legend class="mb-2 font-bold">Dates (IST, +05:30)</legend>
-          {#each dates as k (k)}<Input label={k.replaceAll('_', ' ')} bind:value={form[k]} error={errors[k]} placeholder="2027-01-05T09:00:00+05:30" />{/each}
+          {#each dates as k (k)}<Input label={k.replaceAll('_', ' ')} bind:value={form[k]} error={errors[k]} placeholder="2027-01-05T09:00:00+05:30" disabled={busy} />{/each}
           <p class="text-sm md:col-span-2">Leave "ends at" empty for a self-paced run.</p>
         </fieldset>
         <div class="grid gap-x-4 gap-y-2 md:grid-cols-3">
-          <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} />
-          <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} />
-          {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} />{/if}
+          <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} disabled={busy} />
+          <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} disabled={busy} />
+          {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} disabled={busy} />{/if}
         </div>
         {#if !etag}<p role="alert">A current ETag is required before saving. Reload this page.</p>{/if}
         <Button onclick={save} disabled={busy || !etag}>Save</Button>

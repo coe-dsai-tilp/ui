@@ -6,7 +6,7 @@ Lists that the seed cannot fill (a long audit log, a long consent ledger, a
 failing question bank) are stood in for with route answers; the page code is
 the real one.
 """
-import json, os, re, time, uuid, urllib.request
+import json, os, re, sys, time, uuid, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright, expect
 
 B = os.getenv("UI_BASE", "http://localhost:5173"); API = os.getenv("CORE_API", "http://localhost:8080/api/v1")
@@ -32,6 +32,11 @@ SLOW = """(() => { const f = window.fetch; window.fetch = async (...a) => {
   await new Promise(r => setTimeout(r, rule.d)); return f(...a); }; })()"""
 
 ON = {"date_of_birth": "1985-01-01", "consents": [{"purpose": "platform_use", "action": "grant", "notice_version": "https://github.com/coe-dsai-tilp/commons/blob/demo/notices/platform.md", "notice_sha256": "1f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a79881f2e3d4c5b6a7988"}]}
+# The bootstrap admin must be on-boarded before it may grant roles (409: already done).
+api("GET", "/users/me")
+try: api("POST", "/users/me/onboarding", "boss", ON)
+except urllib.error.HTTPError as e:
+    if e.code != 409: raise
 who = "kesh" + uuid.uuid4().hex[:6]
 api("GET", "/users/me", who); api("POST", "/users/me/onboarding", who, ON)
 mid = api("GET", "/users/me", who)[0]["id"]
@@ -50,30 +55,52 @@ with sync_playwright() as p:
         pg.wait_for_url(lambda u: "/signin" not in u); expect(pg.locator("h1")).to_have_text("Catalogue")
     signin(who)
 
-    # 1. Manage run: a colleague changes the capacity while the call is out, and
-    #    the name is typed meanwhile. The capacity must not be sent back.
+    # 1. Manage run: the fields are locked while a save is out, a colleague's
+    #    change made meanwhile shows after it, and the next Save keeps it.
     run, et = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"capacity": 77}, et)
     pg.goto(B + f"/staff/runs/{DRAFT}"); name = pg.get_by_label("Name", exact=True); expect(name).to_be_visible()
     cap = pg.get_by_label("Capacity (empty for no limit)")
     check("manage run: shows capacity 77", lambda: expect(cap).to_have_value("77"))
     slow([{"m": "PATCH", "u": "/runs/", "d": 2500, "after": True}])
     name.fill("Name sent"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(500)
+    check("manage run: the fields are disabled while the save is out", lambda: (expect(name).to_be_disabled(), expect(cap).to_be_disabled(), expect(pg.get_by_label("Access mode")).to_be_disabled()))
     _, et2 = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"capacity": 88}, et2)
-    name.fill("Name typed meanwhile"); pg.wait_for_timeout(3500); slow([])
-    check("manage run: the typed name stays", lambda: expect(pg.get_by_label("Name", exact=True)).to_have_value("Name typed meanwhile"))
-    check("manage run: the colleague's capacity shows (88)", lambda: expect(pg.get_by_label("Capacity (empty for no limit)")).to_have_value("88"))
-    pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(1500)
+    pg.wait_for_timeout(3500); slow([])
+    check("manage run: after the save, the colleague's capacity (88) and the saved name show", lambda: (expect(pg.get_by_label("Capacity (empty for no limit)")).to_have_value("88"), expect(pg.get_by_label("Name", exact=True)).to_have_value("Name sent"), expect(pg.get_by_label("Name", exact=True)).to_be_enabled()))
+    pg.get_by_label("Name", exact=True).fill("Name two"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(1500)
     r = api("GET", f"/runs/{DRAFT}", who)[0]
-    check("manage run: the next Save keeps 88 and saves the name", lambda: (r["capacity"] == 88 and r["name"] == "Name typed meanwhile") or (_ for _ in ()).throw(AssertionError((r["capacity"], r["name"]))))
-
-    # 1b. A 412 keeps the fields this user changed, and loads the rest from the newer version.
+    check("manage run: the next Save keeps 88", lambda: (r["capacity"] == 88 and r["name"] == "Name two") or (_ for _ in ()).throw(AssertionError((r["capacity"], r["name"]))))
+    # The review's case, on the same field: a colleague sets 50 while a save is out.
+    _, et4 = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"capacity": 10}, et4)
     pg.goto(B + f"/staff/runs/{DRAFT}"); expect(pg.get_by_label("Name", exact=True)).to_be_visible()
-    _, et3 = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"name": "Renamed by colleague"}, et3)
+    slow([{"m": "PATCH", "u": "/runs/", "d": 2500, "after": True}])
+    pg.get_by_label("Name", exact=True).fill("Name three"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(500)
+    _, et5 = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"capacity": 50}, et5)
+    check("manage run: Capacity cannot be typed in while the save is out", lambda: expect(pg.get_by_label("Capacity (empty for no limit)")).to_be_disabled())
+    pg.wait_for_timeout(3500); slow([])
+    check("manage run: then it shows the colleague's 50", lambda: expect(pg.get_by_label("Capacity (empty for no limit)")).to_have_value("50"))
+    pg.get_by_label("Name", exact=True).fill("Name four"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(1200)
+    check("manage run: and 50 is not overwritten", lambda: (api("GET", f"/runs/{DRAFT}", who)[0]["capacity"] == 50) or (_ for _ in ()).throw(AssertionError("overwritten")))
+
+    # 1b. A 412 loads the newer version and says what was not saved, with both values.
+    pg.goto(B + f"/staff/runs/{DRAFT}"); expect(pg.get_by_label("Name", exact=True)).to_be_visible()
+    _, et3 = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"name": "Renamed by colleague", "capacity": 60}, et3)
     pg.get_by_label("Capacity (empty for no limit)").fill("99"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(1500)
-    check("manage run 412: says so, keeps my capacity, shows their name", lambda: (expect(pg.get_by_text(re.compile("someone saved this run first"))).to_be_visible(), expect(pg.get_by_label("Capacity (empty for no limit)")).to_have_value("99"), expect(pg.get_by_label("Name", exact=True)).to_have_value("Renamed by colleague")))
-    pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(1500)
+    check("manage run 412: says what was not saved, with the colleague's value", lambda: (expect(pg.get_by_text(re.compile(r"capacity \(you typed 99, now 60\)"))).to_be_visible(), expect(pg.get_by_label("Capacity (empty for no limit)")).to_have_value("60"), expect(pg.get_by_label("Name", exact=True)).to_have_value("Renamed by colleague")))
     r = api("GET", f"/runs/{DRAFT}", who)[0]
-    check("manage run 412: saving again keeps both changes", lambda: (r["capacity"] == 99 and r["name"] == "Renamed by colleague") or (_ for _ in ()).throw(AssertionError((r["capacity"], r["name"]))))
+    check("manage run 412: the colleague's values are kept", lambda: (r["capacity"] == 60 and r["name"] == "Renamed by colleague") or (_ for _ in ()).throw(AssertionError((r["capacity"], r["name"]))))
+    # 1c. If the reload after a 412 fails, the page says so.
+    pg.goto(B + f"/staff/runs/{DRAFT}"); expect(pg.get_by_label("Name", exact=True)).to_be_visible()
+    _, et6 = api("GET", f"/runs/{DRAFT}", who); api("PATCH", f"/runs/{DRAFT}", who, {"capacity": 61}, et6)
+    state = {"fail": False}
+    def runs_get(route):
+        if route.request.method == "PATCH": state["fail"] = True; return route.continue_()
+        if route.request.method == "GET" and state["fail"]: return route.fulfill(status=503, content_type="application/problem+json", body=json.dumps({"title": "Service unavailable", "status": 503}))
+        return route.continue_()
+    pg.route(re.compile(rf".*/runs/{DRAFT}$"), runs_get)
+    pg.get_by_label("Capacity (empty for no limit)").fill("98"); pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(1500)
+    check("manage run 412: a failed reload is said, not hidden", lambda: expect(pg.get_by_text(re.compile("their version could not be loaded"))).to_be_visible())
+    pg.unroute(re.compile(rf".*/runs/{DRAFT}$"))
 
     # 2. Edit course: the fields wait for the current version.
     courses = api("GET", f"/orgs/{ORG}/courses", who)[0]["items"]; c1 = next(c for c in courses if c["slug"] == "data-structures"); c2 = next(c for c in courses if c["title"] == TWO)
@@ -93,14 +120,27 @@ with sync_playwright() as p:
     check("edit course: fields are disabled while saving", lambda: expect(pg.get_by_label("Summary", exact=True).first).to_be_disabled())
     pg.wait_for_timeout(1800); slow([])
     check("edit course: the save went through", lambda: (api("GET", f"/courses/{c1['slug']}", who)[0]["summary"] == "My summary") or (_ for _ in ()).throw(AssertionError("not saved")))
-    # 4. A late 412 for one course does not show under another.
+    # 4. While a save is out, Edit, New run, Cancel and the organisation wait,
+    #    so a failed save is always shown under its own course.
     row(c1["title"]).get_by_role("button", name="Edit").click(); pg.wait_for_timeout(800)
     _, cet = api("GET", f"/courses/{c1['slug']}", who); api("PATCH", f"/courses/{c1['slug']}", who, {"summary": "Colleague again"}, cet)
     slow([{"m": "PATCH", "u": "/courses/", "d": 1500}])
     pg.get_by_role("button", name="Save", exact=True).click(); pg.wait_for_timeout(200)
-    row(c2["title"]).get_by_role("button", name="Edit").click(); pg.wait_for_timeout(2200); slow([])
-    check("edit course: the late 412 is not shown under the other course", lambda: expect(pg.get_by_text(re.compile("Someone changed this course"))).to_have_count(0))
-    check("edit course: the other course's form is open", lambda: expect(pg.get_by_label("Title", exact=True).first).to_have_value(TWO))
+    check("edit course: Edit, New run, Cancel and the organisation wait for the save", lambda: (expect(row(c2["title"]).get_by_role("button", name="Edit")).to_be_disabled(), expect(row(c2["title"]).get_by_role("button", name="New run")).to_be_disabled(), expect(pg.get_by_role("button", name="Cancel")).to_be_disabled(), expect(pg.get_by_label("Organisation")).to_be_disabled()))
+    pg.wait_for_timeout(1800); slow([])
+    check("edit course: the failed save (412) is shown under its course", lambda: expect(pg.get_by_text(re.compile("Someone changed this course"))).to_be_visible())
+    # Create run: the same, and its failure shows.
+    pg.get_by_role("button", name="Cancel").click()
+    row(c2["title"]).get_by_role("button", name="New run").click(); pg.get_by_label("Run name").fill("Slow run")
+    def failrun(route):
+        if route.request.method == "POST": return route.fulfill(status=500, content_type="application/problem+json", body=json.dumps({"title": "Internal error", "status": 500}))
+        return route.continue_()
+    pg.route(re.compile(r".*/courses/[^/]+/runs$"), failrun); slow([{"m": "POST", "u": "/runs$", "d": 1500}])
+    pg.get_by_role("button", name="Create run").click(); pg.wait_for_timeout(200)
+    check("new run: Cancel and Edit wait while Create run is out", lambda: (expect(pg.get_by_role("button", name="Cancel")).to_be_disabled(), expect(row(c1["title"]).get_by_role("button", name="Edit")).to_be_disabled()))
+    pg.wait_for_timeout(1800); slow([]); pg.unroute(re.compile(r".*/courses/[^/]+/runs$"))
+    check("new run: its failure is shown", lambda: expect(pg.get_by_text(re.compile("500 Internal error"))).to_be_visible())
+    pg.get_by_role("button", name="Cancel").click()
     # The 412 still shows for its own course.
     row(c1["title"]).get_by_role("button", name="Edit").click(); pg.wait_for_timeout(800)
     _, cet = api("GET", f"/courses/{c1['slug']}", who); api("PATCH", f"/courses/{c1['slug']}", who, {"summary": "Colleague third"}, cet)
@@ -113,14 +153,15 @@ with sync_playwright() as p:
     check("audit: with page_size_max 10 the real log loads", lambda: (expect(pg.locator("tbody tr").first).to_be_visible(), expect(pg.get_by_text("No events")).to_have_count(0), expect(pg.get_by_role("alert")).to_have_count(0)))
     os.system("psql -q -h /tmp -U postgres -d commons_dev -c \"update platform_setting set value='100' where key='page_size_max'\" >/dev/null")
 
-    # New course: an answer for another org is not shown in this org's box.
+    # New course: the organisation waits for Create course, and its failure shows in its box.
     pg.goto(B + "/staff/courses"); pg.get_by_label("Organisation").select_option(label="Thapar Demo University"); pg.wait_for_timeout(800)
     pg.get_by_label("Slug").fill("data-structures"); pg.get_by_label("Title", exact=True).last.fill("Duplicate"); pg.get_by_label("Summary", exact=True).last.fill("x")
     slow([{"m": "POST", "u": "/courses$", "d": 1500}])
     pg.get_by_role("button", name="Create course").click(); pg.wait_for_timeout(200)
-    pg.get_by_label("Organisation").select_option(label="Indian Institute of Example"); pg.wait_for_timeout(2200); slow([])
-    newbox = pg.locator("section", has=pg.get_by_role("heading", name="New course in Indian Institute of Example"))
-    check("new course: a late error from the other org is not shown", lambda: (expect(newbox).to_be_visible(), expect(newbox.get_by_role("alert")).to_have_count(0), expect(newbox.get_by_role("status")).to_have_count(0), expect(newbox).not_to_contain_text("Error")))
+    check("new course: the organisation cannot change while Create course is out", lambda: expect(pg.get_by_label("Organisation")).to_be_disabled())
+    pg.wait_for_timeout(1800); slow([])
+    newbox = pg.locator("section", has=pg.get_by_role("heading", name="New course in Thapar Demo University"))
+    check("new course: its failure (slug taken) is shown in its box", lambda: expect(newbox).to_contain_text(re.compile("slug|exists|taken|409", re.I)))
 
     # Platform admin pages.
     pg.get_by_role("button", name="Sign out").click(); pg.wait_for_timeout(400); signin("boss")
@@ -215,6 +256,57 @@ with sync_playwright() as p:
     check("settings: a Save still out stays disabled after another one ends", lambda: expect(box("page_size_max").get_by_role("button", name="Save")).to_be_disabled())
     pg.wait_for_timeout(2000); slow([])
     check("settings: both saves end", lambda: (expect(box("page_size_max").get_by_role("button", name="Save")).to_be_enabled(), expect(box("page_size_default").get_by_role("button", name="Save")).to_be_enabled()))
+    # A failed save is not lost when the page changes.
+    PY = "d0000000-0000-4000-8000-000000000003"
+    try: api("POST", f"/runs/{PY}/enrolments", "boss")
+    except urllib.error.HTTPError as e:
+        if e.code != 409: raise
+    enr = next(x for x in api("GET", "/users/me/enrolments", "boss")[0]["items"] if x["run"]["id"] == PY)["id"]
+    def failput(route):
+        if route.request.method == "PUT": return route.fulfill(status=500, content_type="application/problem+json", body=json.dumps({"title": "Internal error", "status": 500}))
+        return route.continue_()
+    pg.route(re.compile(r".*/progress/[^/]+$"), failput)
+    pg.goto(B + f"/runs/{PY}/items/b71-001-01"); expect(pg.get_by_role("button", name="Mark done")).to_be_visible()
+    slow([{"m": "PUT", "u": "/progress/", "d": 1500}])
+    pg.get_by_role("button", name="Mark done").click(); pg.wait_for_timeout(200); pg.get_by_role("link", name="Next").click(); pg.wait_for_timeout(2000); slow([])
+    check("lesson: a mark that fails after Next is still said, naming the lesson", lambda: expect(pg.get_by_text(re.compile(r'^".+" was not marked done: 500'))).to_be_visible())
+    # Leaving the lesson page altogether: the failure is still said, on the new page.
+    pg.goto(B + f"/runs/{PY}/items/b71-001-02"); expect(pg.get_by_role("button", name="Mark done")).to_be_visible()
+    slow([{"m": "PUT", "u": "/progress/", "d": 1500}])
+    pg.get_by_role("button", name="Mark done").click(); pg.wait_for_timeout(200)
+    pg.evaluate("() => { const a = document.createElement('a'); a.href = '/me'; document.body.appendChild(a); a.click(); a.remove(); }"); pg.wait_for_timeout(2200); slow([])
+    check("lesson: a mark that fails after leaving the page is still said", lambda: expect(pg.get_by_text(re.compile(r'^".+" was not marked done: 500'))).to_be_visible())
+    # ... but not to someone who signed in since.
+    pg.goto(B + f"/runs/{PY}/items/b71-001-02"); expect(pg.get_by_role("button", name="Mark done")).to_be_visible()
+    # The answer is held until the next user has signed in and their page has settled.
+    slow([{"m": "PUT", "u": "/progress/", "d": 7000}])
+    pg.get_by_role("button", name="Mark done").click(); pg.wait_for_timeout(200)
+    # Sign out and in again inside the app, as a person would: no page reload.
+    pg.get_by_role("button", name="Sign out").click(); pg.wait_for_timeout(300)
+    pg.evaluate("() => { const a = document.createElement('a'); a.href = '/signin?next=/'; document.body.appendChild(a); a.click(); a.remove(); }")
+    pg.get_by_label("Or another name").fill(who); pg.get_by_role("button", name="Sign in", exact=True).click(); pg.wait_for_url(lambda u: "/signin" not in u)
+    pg.wait_for_timeout(7500); slow([])
+    check("lesson: the failure is not shown to the next user", lambda: expect(pg.get_by_text(re.compile("was not marked"))).to_have_count(0))
+    pg.get_by_role("button", name="Sign out").click(); pg.wait_for_timeout(300); signin("boss")
+    pg.goto(B + f"/me/enrolments/{enr}"); mk = pg.get_by_role("button", name=re.compile("^Mark .+ done$")).first; expect(mk).to_be_visible()
+    slow([{"m": "PUT", "u": "/progress/", "d": 1500}])
+    mk.click(); pg.wait_for_timeout(200)
+    pg.evaluate("() => { const a = document.createElement('a'); a.href = '/me'; document.body.appendChild(a); a.click(); a.remove(); }"); pg.wait_for_timeout(2000); slow([])
+    check("enrolment: a mark that fails after leaving the page is still said", lambda: expect(pg.get_by_text(re.compile(r"^Marking .+ done \(.+\) failed: 500"))).to_be_visible())
+    pg.unroute(re.compile(r".*/progress/[^/]+$"))
+    # Audit: after a failed read, Filter with the same text reads again.
+    tries = {"n": 0}
+    def audit2(route):
+        tries["n"] += 1
+        if tries["n"] == 1: return route.fulfill(status=500, content_type="application/problem+json", body=json.dumps({"title": "Internal error", "status": 500}))
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"items": [{"id": "x1", "occurred_at": "2026-12-29T10:00:00+05:30", "action": "run.approve", "actor": None, "object": None, "client_ip": None, "detail": {}}], "next_cursor": None}))
+    pg.route(re.compile(r".*/audit-events.*"), audit2)
+    pg.goto(B + "/admin/audit"); pg.wait_for_timeout(1000)
+    check("audit: the failed read is shown", lambda: expect(pg.get_by_role("alert")).to_be_visible())
+    pg.get_by_role("button", name="Filter", exact=True).click(); pg.wait_for_timeout(1000)
+    check("audit: Filter with the same text reads again", lambda: expect(pg.get_by_role("cell", name="run.approve")).to_be_visible())
+    pg.unroute(re.compile(r".*/audit-events.*"))
     check("no page errors", lambda: (not errs) or (_ for _ in ()).throw(AssertionError(errs[:3])))
     b.close()
 print(f"\n{ok} passed, {len(bad)} failed"); [print(" -", x) for x in bad]
+sys.exit(1 if bad else 0)

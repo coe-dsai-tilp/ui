@@ -12,12 +12,17 @@
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
-  import { ApiError, all, get, latestRead, message, put } from '#lib/api/client.ts';
+  import { ApiError, all, authSnapshot, currentAuth, get, latestRead, message, put } from '#lib/api/client.ts';
   import { activeUser, session } from '#lib/api/session.svelte.ts';
   import type { Enrolment, OutlineItem, Progress, Run } from '#lib/api/schema.ts';
+  import { say } from '#lib/stub/db.svelte.ts';
+  import { onDestroy } from 'svelte';
   import { FORUM_UI, forumLinks } from '#lib/api/forum.ts';
 
   let { id, item: itemId }: { id: string; item: string } = $props();
+  // False once the learner has left the lesson page, so a late failure is said there instead.
+  let mounted = true;
+  onDestroy(() => { mounted = false; });
   let run: Run | null = $state(null);
   let items: OutlineItem[] = $state([]);
   let mine: Enrolment | null = $state(null);
@@ -89,6 +94,8 @@
     // comes, the answer must not show on the next lesson.
     const marked = item.item_id;
     const enrolment = mine.id;
+    const title = item.title || item.item_id;
+    const auth = authSnapshot();
     busy = true;
     note = failed = '';
     try {
@@ -97,7 +104,10 @@
       if (mine?.id === enrolment) progress = [...progress.filter((x) => x.item_id !== marked), p];
       if (itemId === marked) note = state === 'done' ? 'Marked done.' : 'Marked in progress.';
     } catch (e) {
-      if (itemId === marked) failed = message(e);
+      if (mounted && itemId === marked) failed = message(e);
+      // The learner went to another lesson or page meanwhile: say which lesson
+      // was not marked, unless someone else has signed in since.
+      else if (currentAuth(auth)) say(`"${title}" was not marked ${state === 'done' ? 'done' : 'in progress'}: ${message(e)}`);
     } finally {
       busy = false;
     }

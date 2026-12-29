@@ -58,7 +58,8 @@
       say(`Withdrawn from ${e.run.name}.`);
       await refresh();
     } catch (err) {
-      if (mounted && currentAuth(auth)) say(message(err));
+      // On another page by now: still say that it failed, and for which run.
+      if (currentAuth(auth)) say(mounted ? message(err) : `Withdrawing from ${e.run.name} failed: ${message(err)}`);
     } finally {
       busy = '';
     }
