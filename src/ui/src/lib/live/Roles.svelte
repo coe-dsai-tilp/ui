@@ -5,13 +5,17 @@
   // - POST /role-grants grants one role, with role.grant:<role> at a containing scope;
   // - POST /role-grants/{id}/end ends one, with a reason.
   // GET /roles lists the role names. The API makes every permission decision.
+  // The list is read a page at a time, with Load more (as on Audit), so a scope with
+  // many grants still shows them. It can show only current grants (?active=true),
+  // one role's (?role=), and one person's (?user=, found by exact email or given by
+  // user id).
   import Page from '#lib/components/Page.svelte';
   import Box from '#lib/components/Box.svelte';
   import Button from '#lib/components/Button.svelte';
   import Input from '#lib/components/Input.svelte';
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { ApiError, all, fieldErrors, get, latestRead, message, post } from '#lib/api/client.ts';
+  import { ApiError, fieldErrors, get, latestRead, message, post } from '#lib/api/client.ts';
   import { session } from '#lib/api/session.svelte.ts';
 
   type Grant = {
@@ -28,12 +32,24 @@
   const scopeHint: Record<string, string> = { org: 'Org id', course: 'Course slug or id', run: 'Run code (like a3f-0b2) or id' };
 
   // Which grants are listed.
+  const SHOW = ['Current', 'All, with ended and not started'];
   let viewType = $state('platform');
   let viewId = $state('');
-  let applied = $state({ type: 'platform', id: '' });
+  let viewShow = $state(SHOW[0]);
+  let viewPerson = $state('');
+  let viewRole = $state('');
+  type Applied = { type: string; id: string; current: boolean; person: string; role: string };
+  let applied: Applied = $state({ type: 'platform', id: '', current: true, person: '', role: '' });
+  // Each Show press reads again, even with the same filter.
+  let asks = $state(0);
   let grants: Grant[] = $state([]);
+  let cursor: string | null = $state(null);
+  let more = $state(false);
   let loading = $state(true);
   let error = $state('');
+  let personError = $state('');
+  // The person the list is for, once found: id, and what to call them.
+  let personId = $state('');
 
   // Names seen in this session; other users show by id (names need user.read).
   let names: Record<string, string> = $state({});
@@ -76,38 +92,100 @@
       .catch(() => { roleNames = []; });
   });
 
-  const listPath = (a: { type: string; id: string }) => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  // No limit is sent: the API's default page fits under any page_size_max.
+  const listPath = (a: Applied, user: string, c: string | null) => {
     const q = new URLSearchParams({ scope_type: a.type });
     if (a.type !== 'platform') q.set('scope_id', a.id);
+    if (a.current) q.set('active', 'true');
+    if (a.role) q.set('role', a.role);
+    if (user) q.set('user', user);
+    if (c) q.set('cursor', c);
     return `/role-grants?${q}`;
   };
+  type Page_ = { items: Grant[]; next_cursor: string | null };
+
+  // The user id for a person filter: an id as given, or the user with that exact
+  // email (POST /users/search, which needs user.read or a role.grant permission).
+  async function personFor(p: string): Promise<string> {
+    if (UUID.test(p)) return p.toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(p)) throw new ApiError(422, { title: 'Enter the exact email, or the user id.' });
+    try {
+      const u = await post<{ id: string; name: string | null }>('/users/search', { email: p });
+      names = { ...names, [u.id]: u.name ?? p };
+      return u.id;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) throw new ApiError(404, { title: 'No user has that email.' });
+      if (e instanceof ApiError && e.status === 403) throw new ApiError(403, { title: 'You cannot look up users by email here. Enter their user id instead.' });
+      throw e;
+    }
+  }
 
   const reads = latestRead();
   async function refresh() {
     const current = reads.start();
     const a = applied;
+    // A Load more still out belongs to the old list: its answer is dropped.
+    more = false;
+    personError = '';
     if (a.type !== 'platform' && !a.id) {
       grants = [];
+      cursor = null;
       error = `Enter the ${scopeHint[a.type].toLowerCase()} to list its grants.`;
       loading = false;
       return;
     }
     loading = true;
     try {
-      const items = await all<Grant>(listPath(a));
+      let user = '';
+      if (a.person) {
+        try {
+          user = await personFor(a.person);
+        } catch (e) {
+          if (!current()) return;
+          grants = [];
+          cursor = null;
+          error = '';
+          personError = e instanceof ApiError ? (e.detail || e.title || message(e)) : message(e);
+          return;
+        }
+        if (!current()) return;
+      }
+      const page = await get<Page_>(listPath(a, user, null));
       if (!current()) return;
-      grants = items;
+      personId = user;
+      grants = page.items;
+      cursor = page.next_cursor;
       error = '';
     } catch (e) {
       if (!current()) return;
       grants = [];
+      cursor = null;
       error = e instanceof ApiError && e.status === 403 ? `You cannot read the grants at this scope: ${e.detail || 'role.read is needed.'}` : message(e);
     } finally {
       if (current()) loading = false;
     }
   }
+  async function loadMore() {
+    if (!cursor || more) return;
+    const current = reads.start();
+    more = true;
+    try {
+      const page = await get<Page_>(listPath(applied, personId, cursor));
+      if (!current()) return;
+      // A grant made or ended meanwhile can move between pages: show it once.
+      const have = new Set(grants.map((g) => g.id));
+      grants = [...grants, ...page.items.filter((g) => !have.has(g.id))];
+      cursor = page.next_cursor;
+    } catch (e) {
+      if (current()) error = message(e);
+    } finally {
+      if (current()) more = false;
+    }
+  }
   $effect(() => {
     void applied;
+    void asks;
     if (!session.me?.id) return;
     refresh();
     return () => reads.invalidate();
@@ -165,7 +243,7 @@
       });
       note = `Granted ${what} to ${who(to)}${what === 'learner' ? '. They are now enrolled in the run.' : '.'}`;
       // Show the new grant if it is at the scope being listed.
-      if (made.some((g) => g.scope.type === applied.type)) await refresh();
+      if (made.some((g) => g.scope.type === applied.type)) asks++;
     } catch (e) {
       const f = fieldErrors(e);
       errors = { scope: f.scope ?? '', grant: f.scope ? '' : message(e) };
@@ -215,9 +293,12 @@
     </Box>
 
     <Box title="Grants">
-      <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); applied = { type: viewType, id: viewId.trim() }; }}>
+      <form class="flex flex-wrap items-end gap-2" onsubmit={(e) => { e.preventDefault(); applied = { type: viewType, id: viewId.trim(), current: viewShow === SHOW[0], person: viewPerson.trim(), role: viewRole }; asks++; }}>
         <Select label="Scope" options={TYPES} bind:value={viewType} />
         {#if viewType !== 'platform'}<Input label={scopeHint[viewType]} bind:value={viewId} />{/if}
+        <Select label="Grants" options={SHOW} bind:value={viewShow} />
+        <Select label="Of role" options={['', ...roleNames]} bind:value={viewRole} />
+        <Input label="Person (exact email or user id, optional)" bind:value={viewPerson} error={personError} />
         <Button type="submit">Show</Button>
       </form>
       <Input label="Reason for ending a grant" bind:value={reason} error={endError} />
@@ -225,8 +306,10 @@
         <p>Loading...</p>
       {:else if error}
         <p role="alert">{error}</p>
+      {:else if personError}
+        <!-- The person was not found: the reason is shown at the Person box. -->
       {:else}
-        <Table caption="Grants at {applied.type}{applied.id ? ` ${applied.id}` : ''}" head={['User', 'Role', 'Scope', 'From', 'Until']}>
+        <Table caption="{applied.current ? 'Current grants' : 'Grants'} at {applied.type}{applied.id ? ` ${applied.id}` : ''}{applied.role ? `, role ${applied.role}` : ''}{applied.person ? `, for ${applied.person}` : ''}" head={['User', 'Role', 'Scope', 'From', 'Until']}>
           {#each grants as g (g.id)}
             <tr>
               <td class="break-all">{who(g.user)}</td><td>{g.role}</td><td>{g.scope.type}{g.scope.short ? ` ${g.scope.short}` : ''}</td><td>{g.valid_from}</td>
@@ -241,9 +324,10 @@
               </td>
             </tr>
           {:else}
-            <tr><td colspan="5">No grants at this scope.</td></tr>
+            <tr><td colspan="5">{applied.person ? 'No grants for this person at this scope.' : applied.role ? `No ${applied.current ? 'current ' : ''}${applied.role} grants at this scope.` : applied.current ? 'No current grants at this scope.' : 'No grants at this scope.'}</td></tr>
           {/each}
         </Table>
+        {#if cursor}<Button onclick={loadMore} disabled={more}>{more ? 'Loading...' : 'Load more'}</Button>{/if}
       {/if}
     </Box>
   </Page>

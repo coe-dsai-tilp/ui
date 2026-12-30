@@ -35,7 +35,7 @@ State lives in memory and resets on reload.
 | Run revisions | `/staff/runs/[id]/revisions` | `GET /runs/{run}/revisions`, `GET /runs/{run}/schedule` (read only) |
 | Notices | `/me/notices` | `GET /users/me/notices`, `POST /users/me/notices/{id}/read` |
 | Profile | `/me/profile` | `GET /users/me`, `PATCH /users/me` (merge patch with `If-Match`): display name and accessibility needs |
-| Role grants | `/staff/roles` | `GET /roles`, `GET /role-grants?scope_type=&scope_id=`, `POST /users/search`, `POST /role-grants`, `POST /role-grants/{id}/end` |
+| Role grants | `/staff/roles` | `GET /roles`, `GET /role-grants?scope_type=&scope_id=&active=&user=&cursor=` (a page at a time), `POST /users/search`, `POST /role-grants`, `POST /role-grants/{id}/end` |
 | Platform settings | `/admin/settings` | `GET /settings`, `GET`/`PUT /settings/{key}` (with `If-Match`) |
 | Audit log | `/admin/audit` | `GET /audit-events?action=` (newest first, a page at a time) |
 | Lesson | `/runs/[id]/items/[item]` | `GET /runs/{run}`, `GET /runs/{run}/items`, `GET /users/me/enrolments`, `GET`/`PUT /enrolments/{id}/progress/{item_id}` |
@@ -82,7 +82,13 @@ their docstrings. `scripts/wire-check.py` checks the screens connected later:
 notices, profile, privacy, the lesson page, settings, the audit log, role
 grants, users, courses and new runs, question banks and revisions (60 checks).
 It needs the platform admin too, and makes new users each time, so it can run
-again on the same database.
+again on the same database. `scripts/followup-check.py` (17 checks) covers the
+Roles list with more than 400 grants (Load more, current or all grants, one
+person by exact email or user id, one role) and the last review points of PR #7: a save
+on Courses or Manage run that fails after the page was left is reported on the
+next page, a save whose answer was lost is not called a conflict, and the
+message is brought into view on a phone. It needs a fresh database with the
+platform admin, and adds 450 users with `psql`, on the local database only.
 
 In live mode, screens outside these flows say "Not connected in live mode"
 instead of showing stub data. A request with no answer, body included, is
@@ -193,7 +199,8 @@ The browser suites and the live scripts need Python 3 with Playwright
 set `CHROMIUM` to an installed Chrome or Chromium). For the live scripts, start
 the API as above on a fresh seed, run `npm run dev:api`, then
 `python3 scripts/live-check.py`; reseed, make the platform admin, and run
-`python3 scripts/live-edge-check.py` and `python3 scripts/wire-check.py`.
+`python3 scripts/live-edge-check.py` and `python3 scripts/wire-check.py`; on
+another fresh database with the platform admin, `python3 scripts/followup-check.py`.
 
 ## Scenarios to screens
 
