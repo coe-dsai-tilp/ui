@@ -28,19 +28,25 @@
   let errs = $state({ title: '', body: '' });
   let busy = $state(false);
 
+  // Only the newest read fills the list: an older search, or another Run, that
+  // answers later is dropped.
+  let seq = 0;
   async function load() {
+    const n = ++seq;
     loading = true;
     error = '';
     try {
       const [r, c, t] = await Promise.all([api.runName({ id: short, short }), api.caps(short), api.list({ type: 'discussion', run: short, q: searched })]);
+      if (n !== seq) return;
       run = r;
       caps = c;
       threads = t;
     } catch (e) {
+      if (n !== seq) return;
       error = errorText(e);
       threads = [];
     } finally {
-      loading = false;
+      if (n === seq) loading = false;
     }
   }
   $effect(() => {

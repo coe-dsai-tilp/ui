@@ -28,17 +28,21 @@
   // After a save with warnings: the new note, and who will not be able to read it.
   let saved = $state<{ ref: string; warnings: string[] } | null>(null);
 
+  // Only the newest read fills the page (also after signing in as someone else).
+  let seq = 0;
   $effect(() => {
     if (!session.me) return;
     session.me.id;
     saved = null;
     writing = false;
+    const n = ++seq;
     loading = true;
     error = '';
+    notes = [];
     api.list({ type: 'staff_note' })
-      .then((t) => (notes = t))
-      .catch((e) => (error = errorText(e)))
-      .finally(() => (loading = false));
+      .then((t) => { if (n === seq) notes = t; })
+      .catch((e) => { if (n === seq) error = errorText(e); })
+      .finally(() => { if (n === seq) loading = false; });
   });
   // A reader added clears "Pick at least one reader."; choosing "Nothing in particular" clears the about error.
   $effect(() => {

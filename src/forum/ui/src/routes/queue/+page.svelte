@@ -22,15 +22,20 @@
   $effect(() => {
     if (!tabs.includes(tab as ThreadType)) tab = tabs[0] ?? '';
   });
+  // Only the answer for the newest tab counts: switching tabs quickly must not
+  // show one tab's threads under another (as on Infractions).
+  let seq = 0;
   $effect(() => {
     if (!session.me || !tab) return;
     session.me.id;
+    const n = ++seq;
     loading = true;
     error = '';
+    all = [];
     api.list({ type: tab })
-      .then((t) => (all = t))
-      .catch((e) => (error = errorText(e)))
-      .finally(() => (loading = false));
+      .then((t) => { if (n === seq) all = t; })
+      .catch((e) => { if (n === seq) error = errorText(e); })
+      .finally(() => { if (n === seq) loading = false; });
   });
 
   const due = (t: Thread) => (t.due_at ? new Date(t.due_at).getTime() : Infinity);

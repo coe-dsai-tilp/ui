@@ -15,19 +15,26 @@
   // Warnings on record against the caller, which they may appeal (also when suspended).
   let infractions: Infraction[] = $state([]);
 
+  let seq = 0;
   $effect(() => {
     if (!session.me) return;
     const id = session.me.id;
+    // Only the newest read fills the page (after a sign-in as someone else too).
+    const n = ++seq;
     loading = true;
     error = '';
+    all = [];
+    infractions = [];
     // mine=true: the service lists only the caller's own (and a suspended user may ask for nothing else but their grievances).
     const listing = api.list(session.caps.suspended ? { type: 'grievance', mine: true } : { mine: true });
-    Promise.all([
-      listing.then((t) => (all = t.filter((x) => x.author.id === id))),
-      api.infractions({ user: id }).then((i) => (infractions = i.filter((x) => x.user.id === id))).catch(() => (infractions = []))
-    ])
-      .catch((e) => (error = errorText(e)))
-      .finally(() => (loading = false));
+    Promise.all([listing, api.infractions({ user: id }).catch(() => [] as Infraction[])])
+      .then(([t, i]) => {
+        if (n !== seq) return;
+        all = t.filter((x) => x.author.id === id);
+        infractions = i.filter((x) => x.user.id === id);
+      })
+      .catch((e) => { if (n === seq) error = errorText(e); })
+      .finally(() => { if (n === seq) loading = false; });
   });
   // An open appeal of an infraction, among my grievances.
   const appeal = (i: Infraction) => all.find((t) => t.type === 'grievance' && t.infraction_id === i.id && isLive(t));

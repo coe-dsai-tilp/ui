@@ -54,18 +54,29 @@ function words(status: number, type: string, p: Record<string, unknown>): string
 const etags = new Map<string, string>();
 
 type Init = RequestInit & { match?: string; idempotent?: boolean };
+// A post whose answer was lost (no connection, or the server failed) may have
+// been saved. Sending the same post again reuses its Idempotency-Key, so the
+// service answers with the saved result instead of making a second one. A new
+// text, or a clear answer, starts a new key.
+const retryKeys = new Map<string, string>();
 async function call<T>(base: string, path: string, init: Init = {}): Promise<{ data: T; etag: string | null }> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (init.body) headers['Content-Type'] = 'application/json';
-  if (token.get()) headers.Authorization = `Bearer ${token.get()}`;
-  if (init.idempotent) headers['Idempotency-Key'] = crypto.randomUUID();
+  const who = token.get();
+  if (who) headers.Authorization = `Bearer ${who}`;
+  const same = `${who} ${init.method ?? 'GET'} ${base}${path} ${typeof init.body === 'string' ? init.body : ''}`;
+  if (init.idempotent) headers['Idempotency-Key'] = retryKeys.get(same) ?? crypto.randomUUID();
   if (init.match) headers['If-Match'] = init.match;
+  const keep = () => init.idempotent && retryKeys.set(same, headers['Idempotency-Key']);
+  retryKeys.delete(same);
   let res: Response;
   try {
     res = await fetch(base + path, { ...init, headers, cache: 'no-store' });
   } catch {
-    throw new ForumError(0, 'network', `Could not reach ${base}. Is it running?`);
+    keep();
+    throw new ForumError(0, 'network', `Could not reach ${base}. Check the connection and try again.`);
   }
+  if (res.status >= 500 || res.status === 409) keep();
   const text = await res.text();
   let data: unknown = null;
   try {
@@ -215,6 +226,8 @@ function infraction(raw: Record<string, unknown>): Infraction {
   };
 }
 
+// Lists: at most 10 pages. Replies and history: all of them (ALL pages).
+const ALL = 1000;
 async function pages<T>(path: string, cap = 10): Promise<T[]> {
   const out: T[] = [];
   let cursor: string | null = null;
@@ -240,18 +253,29 @@ async function runRef(run: string): Promise<RunRef> {
 }
 
 const refIds = new Map<string, string>();
+// load is the read the page shows: only it keeps the version (ETag) for If-Match.
 async function load(ref: string): Promise<Thread> {
   const { data, etag } = await forum<Raw>(`/threads/${encodeURIComponent(ref)}`);
   refIds.set(data.ref, data.id);
   if (etag) etags.set(data.id, etag);
   return thread(data);
 }
+// The id of a thread, for the calls that only need it (replies, files, history).
+// It never keeps a version: a read the page does not show must not make a later
+// change look as if it was made on the newest thread.
+async function idOf(ref: string): Promise<string> {
+  if (refIds.has(ref)) return refIds.get(ref)!;
+  if (isUuid(ref)) return ref;
+  const { data } = await forum<Raw>(`/threads/${encodeURIComponent(ref)}`);
+  refIds.set(data.ref, data.id);
+  return data.id;
+}
 // A change to a thread sends the version this page last read (If-Match). If
 // someone changed it since, the service answers 412 and the page loads again,
 // so a handler never decides on a thread they have not seen.
 async function change(ref: string, path: string, body: unknown, method = 'POST'): Promise<Thread> {
-  const id = refIds.get(ref) ?? (await load(ref)).id;
-  if (!etags.has(id)) await load(ref);
+  const id = await idOf(ref);
+  if (!etags.has(id)) throw new ForumError(428, 'precondition-required', words(428, 'precondition-required', {}));
   const { data, etag } = await forum<Raw>(`/threads/${encodeURIComponent(id)}${path}`, { method, body: JSON.stringify(body), match: etags.get(id) });
   if (etag) etags.set(data.id, etag);
   return thread(data);
@@ -291,18 +315,19 @@ export const liveApi = {
     if (f.q?.trim()) qs.set('q', f.q.trim());
     if (f.run) qs.set('run', (await runRef(f.run)).id);
     if (f.mine) qs.set('mine', 'true');
-    qs.set('limit', '50');
+    qs.set('limit', '100');
     const raw = await pages<Raw>(`/threads?${qs}`);
     return Promise.all(raw.map(thread));
   },
   get: load,
+  // Every reply, not a first few pages: a new reply comes last (oldest first).
   async replies(ref: string): Promise<Reply[]> {
-    const t = await load(ref);
-    return (await pages<Record<string, unknown>>(`/threads/${t.id}/replies?limit=50`)).map(reply);
+    const id = await idOf(ref);
+    return (await pages<Record<string, unknown>>(`/threads/${id}/replies?limit=100`, ALL)).map(reply);
   },
   async events(ref: string): Promise<ForumEvent[]> {
-    const t = await load(ref);
-    const raw = await pages<Record<string, unknown>>(`/threads/${t.id}/events?limit=50`);
+    const id = await idOf(ref);
+    const raw = await pages<Record<string, unknown>>(`/threads/${id}/events?limit=100`, ALL);
     return raw.map((e) => {
       const names = (e.names as Record<string, string> | undefined) ?? {};
       for (const [id, n] of Object.entries(names)) remember(id, n);
@@ -330,8 +355,8 @@ export const liveApi = {
     return thread(data);
   },
   async reply(ref: string, body: string, internal = false): Promise<Reply> {
-    const t = await load(ref);
-    const { data } = await forum<Record<string, unknown>>(`/threads/${t.id}/replies`, post({ body, internal }, { idempotent: true }));
+    const id = await idOf(ref);
+    const { data } = await forum<Record<string, unknown>>(`/threads/${id}/replies`, post({ body, internal }, { idempotent: true }));
     return reply(data);
   },
   edit: (ref: string, patch: { title?: string; body?: string }) => change(ref, '', patch, 'PATCH'),
@@ -353,18 +378,18 @@ export const liveApi = {
 
   // ---- Files ----
   async attachments(ref: string): Promise<Attachment[]> {
-    const t = await load(ref);
-    const { data } = await forum<{ items: Attachment[] }>(`/threads/${t.id}/attachments`);
+    const id = await idOf(ref);
+    const { data } = await forum<{ items: Attachment[] }>(`/threads/${id}/attachments`);
     return data.items ?? [];
   },
   // Ask the service for an upload, then send the file to the storage URL it gives.
   // The file stays "pending" until the scanner marks it clean.
   async attach(ref: string, file: File, replyId?: string): Promise<Attachment> {
-    const t = await load(ref);
+    const id = await idOf(ref);
     const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
     const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
     const body = { name: file.name, content_type: file.type, size_bytes: file.size, sha256, ...(replyId ? { reply_id: replyId } : {}) };
-    const { data } = await forum<{ attachment: Attachment; upload: { url: string; method: string; headers?: Record<string, string> } }>(`/threads/${t.id}/attachments`, post(body, { idempotent: true }));
+    const { data } = await forum<{ attachment: Attachment; upload: { url: string; method: string; headers?: Record<string, string> } }>(`/threads/${id}/attachments`, post(body, { idempotent: true }));
     let res: Response;
     try {
       res = await fetch(data.upload.url, { method: data.upload.method || 'PUT', headers: data.upload.headers ?? {}, body: file });
@@ -399,9 +424,12 @@ export const liveApi = {
     if (etag) etags.set(String(data.id), etag);
     return infraction(data);
   },
+  // With the version the page read (as for threads): if it was overturned or
+  // changed meanwhile, the service refuses and the page loads again.
   async overturn(id: string): Promise<Infraction> {
-    const cur = await this.infraction(id);
-    const { data, etag } = await forum<Record<string, unknown>>(`/infractions/${encodeURIComponent(cur.id)}/overturn`, { method: 'POST', match: etags.get(cur.id) });
+    const match = etags.get(id);
+    if (!match) throw new ForumError(428, 'precondition-required', words(428, 'precondition-required', {}));
+    const { data, etag } = await forum<Record<string, unknown>>(`/infractions/${encodeURIComponent(id)}/overturn`, { method: 'POST', match });
     if (etag) etags.set(String(data.id), etag);
     return infraction(data);
   },

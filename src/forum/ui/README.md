@@ -162,6 +162,11 @@ Worth raising with the forum team:
   the forum service given file storage. It marks files clean or blocked with `psql`
   (`FORUM_DB_URL`), as a scanner would.
 - `python3 scripts/live-check-5.py`, with the forum service run without file storage.
+- `python3 scripts/live-check-6.py`, on a fresh database with file storage: a stale page
+  while a file is checked (two Grievance Officers), a reply when the connection drops or
+  its answer is lost, a quick switch of queue tabs, and a thread of 520 replies. It gives
+  Meera and Gopal one more role and adds the replies with `psql`, on the local database
+  only.
 
 ## Demo people in live mode
 

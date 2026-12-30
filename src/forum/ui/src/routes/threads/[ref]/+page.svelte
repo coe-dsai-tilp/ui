@@ -30,6 +30,8 @@
   let error = $state('');
   let said = $state('');
   let busy = $state(false);
+  // The page asked for has no thread (404), not just a failed load.
+  let missing = $state(false);
 
   // Reply box
   let text = $state('');
@@ -69,29 +71,53 @@
   let resolution = $state('');
   let resErr = $state('');
 
+  // Each load has a number: only the newest one fills the page, so a slow answer
+  // for another thread, or for the person signed in before, never shows here.
+  let seq = 0;
   async function load(quiet = false) {
+    const n = ++seq;
+    const at = ref;
     if (!quiet) loading = true;
     error = '';
     try {
-      const got = await api.get(ref);
+      const got = await api.get(at);
+      const [rs, fs, es, rn, ap, fr] = await Promise.all([
+        api.replies(at),
+        api.attachments(at).catch(() => []),
+        got.can.handle ? api.events(at).catch(() => []) : [],
+        got.run ? api.runName(got.run).then((r) => r.name ?? '') : '',
+        got.infraction_id ? api.infraction(got.infraction_id).catch(() => null) : null,
+        got.type === 'post_report' && got.reported_post?.author.id && session.caps.infraction_record
+          ? api.infractions({ user: got.reported_post.author.id }).then((l) => l.filter((i) => i.report_id === got.id)).catch(() => [])
+          : []
+      ]);
+      if (n !== seq) return;
+      // One update: the thread, its replies, files and history all from this read.
       t = got;
-      replies = await api.replies(ref);
-      files = await api.attachments(ref).catch(() => []);
-      events = got.can.handle ? await api.events(ref).catch(() => []) : [];
-      runName = got.run ? ((await api.runName(got.run)).name ?? '') : '';
-      appealed = got.infraction_id ? await api.infraction(got.infraction_id).catch(() => null) : null;
-      fromReport = got.type === 'post_report' && got.reported_post?.author.id && session.caps.infraction_record
-        ? (await api.infractions({ user: got.reported_post.author.id }).catch(() => [])).filter((i) => i.report_id === got.id)
-        : [];
+      replies = rs;
+      files = fs;
+      events = es;
+      runName = rn;
+      appealed = ap;
+      fromReport = fr;
+      missing = false;
       next = '';
       confirmOverturn = false;
     } catch (e) {
-      t = null;
+      if (n !== seq) return;
       error = errorText(e);
+      // After a change (quiet), keep what is shown, and what was typed, and say
+      // why: a lost connection must not turn the page into "Not found".
+      if (!quiet || !t) {
+        t = null;
+        missing = (e as { status?: number }).status === 404;
+      }
     } finally {
-      loading = false;
+      if (n === seq) loading = false;
     }
   }
+  // Who and which thread the page (and its forms) are for.
+  let shownFor = '';
   $effect(() => {
     if (!session.me) return;
     session.me.id;
@@ -104,8 +130,17 @@
       flash.text = '';
       flash.tone = 'ok';
     });
-    inviting = false;
-    addingFile = false;
+    // Another thread, or someone else signed in: start with empty forms, so text
+    // typed for one thread is never posted on another.
+    const key = `${session.me.id} ${ref}`;
+    if (key !== shownFor) {
+      shownFor = key;
+      inviting = false;
+      addingFile = false;
+      text = ''; internal = false; textErr = ''; replyFile = null; postFile = null;
+      editing = false; editingReply = ''; reporting = ''; recording = false; resolution = ''; resErr = '';
+      t = null;
+    }
     polls = 0;
     load();
   });
@@ -130,14 +165,21 @@
   const filesOf = (replyId: string | null) => files.filter((f) => f.reply_id === replyId);
   const canAttach = $derived(!!t && ['open', 'in_progress'].includes(t.status));
 
+  // The reply just posted: shown even if the list read after it has not got it yet.
+  let posted: Reply | null = null;
   async function act(what: () => Promise<unknown>, done: string) {
     if (busy) return;
     busy = true;
     error = '';
+    said = '';
+    posted = null;
     try {
       await what();
       await load(true);
-      if (done) said = done;
+      if (posted && t && !replies.some((r) => r.id === posted!.id)) replies = [...replies, posted];
+      // Done, even if reading the page again failed: say both.
+      if (done) said = error ? `${done} The page could not be loaded again: ${error}` : done;
+      if (done && error) error = '';
     } catch (e) {
       // Load again (the thread may have changed), then show why it failed:
       // load() clears the error, so it is set after.
@@ -159,9 +201,11 @@
     warn = '';
     act(async () => {
       const r = await api.reply(t!.ref, body, inner);
-      text = '';
+      // Only now, once it is saved: a failed post keeps the text to send again.
+      if (text.trim() === body) text = '';
       internal = false;
       replyFile = null;
+      posted = r;
       // The reply stays even if its file fails.
       if (f) await api.attach(t!.ref, f, r.id).catch((e) => (warn = `Your reply was posted, but the file was not attached: ${errorText(e)}`));
     }, inner ? 'Internal reply added. Only staff see it.' : 'Reply posted.');
@@ -291,13 +335,14 @@
   </form>
 {/snippet}
 
-<Page title={t?.title ?? (loading ? 'Thread' : 'Not found')}>
+<Page title={t?.title ?? (loading || !missing ? 'Thread' : 'Not found')}>
   {#if !session.me}
     <SignInNeeded />
   {:else if loading}
     <p class="text-sm text-muted">Loading...</p>
   {:else if !t}
     <Note tone="alert">{error}</Note>
+    {#if !missing}<Button onclick={() => load()}>Try again</Button>{/if}
     <a class="underline" href="/">Back to the discussions</a>
   {:else}
     <div class="flex flex-wrap items-center gap-2 text-sm">

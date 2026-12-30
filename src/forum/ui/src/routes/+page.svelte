@@ -16,19 +16,23 @@
   let error = $state('');
   let code = $state('');
 
+  // Only the newest read fills the page (also after signing in as someone else).
+  let seq = 0;
   $effect(() => {
     if (!session.me) return;
     session.me.id;
+    const n = ++seq;
     loading = true;
     error = '';
     Promise.all([api.myRuns(), api.list({ type: 'discussion' })])
       .then(async ([r, t]) => {
+        if (n !== seq) return;
         runs = r;
         latest = t.slice(0, 5);
         for (const x of t) if (x.run && !names[x.run.id]) names[x.run.id] = (await api.runName(x.run)).name ?? '';
       })
-      .catch((e) => (error = errorText(e)))
-      .finally(() => (loading = false));
+      .catch((e) => { if (n === seq) error = errorText(e); })
+      .finally(() => { if (n === seq) loading = false; });
   });
 </script>
 
