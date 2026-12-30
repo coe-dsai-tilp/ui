@@ -158,8 +158,9 @@ for the names, and shows "User 0000a6" for those Core does not name.
   (`FORUM_DB_URL`), as a scanner would.
 - `python3 scripts/live-check-5.py`, with the forum service run without file storage.
 - `python3 scripts/live-check-6.py`, on a fresh database with file storage: a stale page
-  while a file is checked (two Grievance Officers), a reply when the connection drops or
-  its answer is lost, a quick switch of queue tabs, and a thread of 520 replies. It gives
+  while a file is checked (two Grievance Officers), a reply when the connection drops,
+  its answer is lost or the thread was locked, a quick switch of queue tabs, and a
+  thread of 520 replies. It gives
   Meera and Gopal one more role and adds the replies with `psql`, on the local database
   only.
 - `python3 scripts/live-check-7.py`, on a fresh database: names from the service (a

@@ -76,7 +76,6 @@ async function call<T>(base: string, path: string, init: Init = {}): Promise<{ d
     keep();
     throw new ForumError(0, 'network', `Could not reach ${base}. Check the connection and try again.`);
   }
-  if (res.status >= 500 || res.status === 409) keep();
   const text = await res.text();
   let data: unknown = null;
   try {
@@ -87,6 +86,10 @@ async function call<T>(base: string, path: string, init: Init = {}): Promise<{ d
   if (!res.ok) {
     const p = (data ?? {}) as Record<string, unknown>;
     let type = String(p.type ?? '').split('/').pop() ?? '';
+    // Keep the key only where the post may still be saved: a server failure, or the
+    // same post still running. Any other refusal (a locked thread, say) is final for
+    // this key, so the next send after a change gets a new key and a new answer.
+    if (res.status >= 500 || type === 'idempotency-in-progress') keep();
     if (type === 'service-unavailable' && /attachment|storage/i.test(String(p.detail ?? ''))) type = 'service-unavailable-storage';
     throw new ForumError(res.status, type, words(res.status, type, p));
   }

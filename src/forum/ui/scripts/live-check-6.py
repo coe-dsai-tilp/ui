@@ -5,6 +5,7 @@
 #      thread again. The second officer's "Assign to me" must get 412, not take over.
 #   2. A reply whose post fails keeps the text and the page; one whose answer is lost
 #      after it was saved is not saved twice when sent again.
+#      A reply refused on a locked thread is posted once it is open again.
 #   3. Switching queue tabs quickly never shows one tab's threads under another.
 #   4. A thread with more than 500 replies shows them all, and a new one.
 import hashlib, json, os, re, subprocess, sys, time, urllib.request, urllib.error, uuid
@@ -98,6 +99,20 @@ with sync_playwright() as p:
     expect(asha.get_by_text('Reply posted.')).to_be_visible()
     check('sent again, it is not saved twice', lambda: saved() == 1 or (_ for _ in ()).throw(AssertionError(f'saved {saved()} times')))
     check('the box is empty after it is posted', lambda: expect(asha.get_by_label('Your reply')).to_have_value(''))
+    # A refusal is final for its key: refused on a locked thread, the same text is
+    # posted once the thread is open again.
+    def status(to):
+        _, etag = api('GET', f"/threads/{d['id']}", 'meera')
+        api('POST', f"/threads/{d['id']}/status", 'meera', {'status': to}, match=etag)
+    status('locked')
+    asha.get_by_label('Your reply').fill('While loops check first.'); asha.get_by_role('button', name='Post reply').click()
+    expect(asha.get_by_text('This thread is closed for replies.')).to_be_visible()
+    status('open')
+    # Back to the thread inside the app (no reload), then the same text again.
+    asha.get_by_role('navigation', name='Main').get_by_role('link').first.click(); asha.wait_for_timeout(800)
+    asha.go_back(); expect(asha.get_by_label('Your reply')).to_be_visible()
+    asha.get_by_label('Your reply').fill('While loops check first.'); asha.get_by_role('button', name='Post reply').click()
+    check('refused on a locked thread, the same text posts once it is open', lambda: (expect(asha.get_by_text('Reply posted.')).to_be_visible(), expect(asha.get_by_text('While loops check first.')).to_have_count(1)))
 
     # 3. Queue tabs: a slow post report list must not land under Grievances.
     api('POST', '/threads', 'ravi', {'type': 'post_report', 'run': 'b71-001', 'reason': 'other', 'title': 'Report: other', 'body': 'Off topic.', 'target': {'kind': 'thread', 'id': d['id']}})
