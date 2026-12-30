@@ -29,7 +29,16 @@
     audit('user.erasure_request', 'user', { confirm_irreversible: true });
     say('Prototype: the erasure request is recorded here only. The real call returns 202 and queues the erasure.');
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LivePrivacy from '#lib/live/Privacy.svelte';
 </script>
+
+{#if live}
+  <LivePrivacy />
+{:else}
+
 
 <Page title="Privacy" scenarios="08">
   <Box title="Your consents">
@@ -63,3 +72,4 @@
     {/if}
   </Box>
 </Page>
+{/if}

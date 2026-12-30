@@ -32,7 +32,8 @@
     const item = list.find(i => i.item_id === id);
     return times[id] ??= { starts_at: toIST(item?.starts_at), ends_at: toIST(item?.ends_at) };
   };
-  $effect.pre(() => list.forEach((i) => slot(i.item_id)));
+  // Stub mode only: in live mode there is no stub run to read (and reading it would throw 404).
+  $effect.pre(() => { if (!live) list.forEach((i) => slot(i.item_id)); });
 
   // POST /runs/{run}/revisions
   function append(kind: 'bundle' | 'forge' | 'schedule') {
@@ -72,21 +73,30 @@
     say(kind === 'schedule' ? `201 revision ${next}.` : `202 build queued for revision ${next}.`);
     note = '';
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveRevisions from '#lib/live/Revisions.svelte';
 </script>
+
+{#if live}
+  <LiveRevisions id={page.params.id ?? ''} />
+{:else}
+
 
 {#if !canSeeRun(run)}
   <Page title="404 not found"><p>Not found.</p></Page>
 {:else}
 <Page title="Content: {run.name}" scenarios="04a, 10, 14">
   <Guard need="revision.append">
-    <p><a class="underline" href="/staff/runs/{run.id}">Back to the run</a></p>
+    <p><a class="btn-ghost" href="/staff/runs/{run.id}">Back to the run</a></p>
     <Input label="Revision note (what changed and why)" bind:value={note} error={errors.note} />
     <Box title="Upload a ZIP">
       <label class="block text-sm">Course bundle <input type="file" accept=".zip" /></label>
       <p class="text-sm">Sent in parts. Checked for unsafe paths, size, file types, malware and accessibility.</p>
       <Check label="Prototype: this bundle drops an item learners have used" bind:checked={drop} />
       <Check label="Prototype: this build fails" bind:checked={breaks} />
-      <Button onclick={() => append('bundle')}>Upload and build</Button>
+      <Button variant="primary" onclick={() => append('bundle')}>Upload and build</Button>
     </Box>
     <Box title="Build from the repository">
       <Input label="Commit SHA" bind:value={commit} error={errors.commit} />
@@ -136,4 +146,5 @@
     </Box>
   </Guard>
 </Page>
+{/if}
 {/if}

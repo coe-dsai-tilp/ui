@@ -65,9 +65,13 @@ export function checkQuestion(q: string): string {
 
 export type Viewer = { signedIn: boolean; staff: boolean };
 
-export async function searchLessons(q: string, viewer: Viewer, limit = 10): Promise<SearchReply> {
-  const body = { filter: { q: q.trim() }, limit };
-  if (mockSearch) return sample(body.filter.q, viewer, limit);
+// run: optional, search in one run only (filter.run, by id or short form).
+// Without it the body is exactly {filter: {q}, limit}.
+export async function searchLessons(q: string, viewer: Viewer, limit = 10, run = ''): Promise<SearchReply> {
+  const filter: { q: string; run?: string } = { q: q.trim() };
+  if (run) filter.run = run;
+  const body = { filter, limit };
+  if (mockSearch) return sample(filter.q, viewer, limit, run);
 
   const auth = authSnapshot();
   const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
@@ -166,10 +170,12 @@ const SAMPLES: Sample[] = [
   ])
 ];
 
-async function sample(q: string, viewer: Viewer, limit: number): Promise<SearchReply> {
+async function sample(q: string, viewer: Viewer, limit: number, inRun = ''): Promise<SearchReply> {
   await new Promise((r) => setTimeout(r, 150));
   const words = q.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
   const sees = (s: Sample) => s.audience === 'public' || (s.audience === 'enrolled' && viewer.signedIn) || (s.audience === 'staff' && viewer.staff);
+  // A run that does not exist, or that the caller may not see, gives an empty list.
+  if (inRun && inRun !== run.short && inRun !== run.id) return { items: [], next_cursor: null };
   const hits = SAMPLES.filter(sees).filter((s) => {
     const text = `${s.title} ${s.matches.map((m) => m.snippet).join(' ')}`.toLowerCase();
     return words.some((w) => text.includes(w));

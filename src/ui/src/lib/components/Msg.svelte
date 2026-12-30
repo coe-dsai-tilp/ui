@@ -4,5 +4,5 @@
 </script>
 
 <div role="status" aria-live="polite">
-  {#if ui.message}<p class="mb-3 border-2 border-gray-800 p-2">{ui.message}</p>{/if}
+  {#if ui.message}<p class="mb-4 rounded-field border border-line border-l-4 border-l-brand bg-card px-4 py-3 text-sm">{ui.message}</p>{/if}
 </div>

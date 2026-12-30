@@ -1,6 +1,7 @@
 <script lang="ts">
   // GET /runs?status= : the Runs the caller works on (api.md 5.4).
   import Page from '#lib/components/Page.svelte';
+  import StatusBadge from '#lib/components/StatusBadge.svelte';
   import Box from '#lib/components/Box.svelte';
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
@@ -48,7 +49,7 @@
           {#each runs as r (r.id)}
             <tr>
               <td><a class="underline" href="/staff/runs/{r.id}">{r.name}</a></td>
-              <td>{r.course.title}</td><td>{r.short}</td><td>{r.status}</td><td>{r.access_mode}</td><td>{r.current_rev ?? '-'}</td>
+              <td>{r.course.title}</td><td>{r.short}</td><td><StatusBadge status={r.status} /></td><td>{r.access_mode}</td><td>{r.current_rev ?? '-'}</td>
             </tr>
           {:else}
             <tr><td colspan="6">No run{status ? ' has that status' : ''}.</td></tr>

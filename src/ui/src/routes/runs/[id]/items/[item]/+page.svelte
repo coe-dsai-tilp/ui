@@ -14,7 +14,16 @@
   const access = $derived(item ? readable(run, item) : {ok: false, why: '404 not found'});
   const e = $derived(enrolmentFor(run.id));
 
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveItem from '#lib/live/Item.svelte';
 </script>
+
+{#if live}
+  <LiveItem id={page.params.id ?? ''} item={page.params.item ?? ''} />
+{:else}
+
 
 {#if !canSeeRun(run) || !item}
   <Page title="404 not found"><p>Not found.</p></Page>
@@ -28,14 +37,14 @@
       {#if access.why === 'Sign in to read' || (!me() && access.why === 'Enrol to read')}
         <a class="underline" href="/signin?next=/runs/{run.id}/items/{item.item_id}">Sign in</a>
       {:else if !isEnrolled(run.id) && !enrolProblem(run) && access.why === 'Enrol to read'}
-        <a class="underline" href="/runs/{run.id}/enrol">Enrol</a>
+        <a class="btn-main" href="/runs/{run.id}/enrol">Enrol</a>
       {/if}
     </p></Box>
   {:else}
     <p class="text-sm">Served as: {access.why}</p>
     {#if item.kind === 'video'}
       <Box title="Video">
-        <div class="flex aspect-video items-center justify-center bg-gray-300" role="img" aria-label="Video placeholder: {item.title}">video</div>
+        <div class="flex aspect-video items-center justify-center rounded-field bg-ink text-white/70" role="img" aria-label="Video placeholder: {item.title}">video</div>
         <div class="flex gap-2">
           <!-- The accessible name is the visible text (WCAG 2.5.3, audit U22). -->
           <Button>Play or pause</Button>
@@ -55,23 +64,24 @@
     {:else}
       <Box title="Reading">
         <p>A chart has axes, units and a source. Check all three.</p>
-        <div class="flex h-40 items-center justify-center bg-gray-300" role="img" aria-label="Bar chart: sales rise from 2 to 5 over four quarters">image</div>
+        <div class="flex h-40 items-center justify-center rounded-field bg-quiet-soft text-muted" role="img" aria-label="Bar chart: sales rise from 2 to 5 over four quarters">image</div>
         <math display="block" aria-label="mean equals sum over n"><mover><mi>x</mi><mo>¯</mo></mover><mo>=</mo><mfrac><mrow><mo>∑</mo><mi>x</mi></mrow><mi>n</mi></mfrac></math>
       </Box>
     {/if}
     {#if e && canWriteProgress(run, item)}
       <div class="flex gap-2">
         <Button onclick={() => markProgress(run, item, 'in_progress')}>Mark in progress</Button>
-        <Button onclick={() => markProgress(run, item, 'done')}>Mark done</Button>
+        <Button variant="primary" onclick={() => markProgress(run, item, 'done')}>Mark done</Button>
         <span>State: {progressState(e, item.item_id)}</span>
       </div>
     {/if}
     <p><a class="underline" href={forum.problem(run, item.item_id)}>Report a problem with this item (forum service)</a></p>
   {/if}
   <nav aria-label="Items" class="flex justify-between">
-    {#if all[at - 1]}<a class="underline" href="/runs/{run.id}/items/{all[at - 1].item_id}">Previous</a>{:else}<span></span>{/if}
-    {#if all[at + 1]}<a class="underline" href="/runs/{run.id}/items/{all[at + 1].item_id}">Next</a>{/if}
+    {#if all[at - 1]}<a class="btn-ghost" href="/runs/{run.id}/items/{all[at - 1].item_id}">Previous</a>{:else}<span></span>{/if}
+    {#if all[at + 1]}<a class="btn-main" href="/runs/{run.id}/items/{all[at + 1].item_id}">Next</a>{/if}
   </nav>
 </Page>
 
+{/if}
 {/if}

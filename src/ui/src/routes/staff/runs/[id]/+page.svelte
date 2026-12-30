@@ -79,9 +79,9 @@
         {#if open.some((a) => ['reject', 'suspend', 'restore'].includes(a))}
           <Input label="Reason (needed to send back, take down or restore)" bind:value={reason} error={errors.reason} />
         {/if}
-        <div class="flex flex-wrap gap-2">
+        <div class="sticky-actions flex flex-wrap gap-2">
           {#each open as a (a)}
-            <Button onclick={() => { errors = ['reject', 'suspend', 'restore'].includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {}; act(run, a, reason); if (!errors.reason) reason = ''; }}>{label[a]}</Button>
+            <Button variant={a === 'approve' || a === 'submit' ? 'primary' : 'secondary'} onclick={() => { errors = ['reject', 'suspend', 'restore'].includes(a) && !reason.trim() ? { reason: 'A reason is required for this action.' } : {}; act(run, a, reason); if (!errors.reason) reason = ''; }}>{label[a]}</Button>
           {/each}
         </div>
       {:else}
@@ -92,14 +92,16 @@
     {#if can('run.write')}
       <Box title="Settings">
         <Input label="Name" bind:value={form.name} error={errors.name} />
-        <fieldset class="space-y-2">
-          <legend class="font-bold">Dates (IST, +05:30)</legend>
+        <fieldset class="grid gap-x-4 gap-y-2 md:grid-cols-2">
+          <legend class="mb-2 font-bold">Dates (IST, +05:30)</legend>
           {#each dates as k (k)}<Input label={k.replaceAll('_', ' ')} bind:value={form[k]} error={errors[k]} placeholder="2027-01-05T09:00:00+05:30" />{/each}
-          <p class="text-sm">Leave "ends at" empty for a self-paced run. Changing a date moves the status to what the dates imply, also backward.</p>
+          <p class="text-sm md:col-span-2">Leave "ends at" empty for a self-paced run. Changing a date moves the status to what the dates imply, also backward.</p>
         </fieldset>
-        <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} />
-        <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} />
-        {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} />{/if}
+        <div class="grid gap-x-4 gap-y-2 md:grid-cols-3">
+          <Input label="Capacity (empty for no limit)" type="text" inputmode="numeric" bind:value={form.capacity} error={errors.capacity} />
+          <Select label="Access mode" options={['open', 'preview', 'closed']} bind:value={form.access_mode} />
+          {#if form.access_mode !== 'closed'}<Select label="Audience" options={['all', 'run_auditor']} bind:value={form.access_audience} />{/if}
+        </div>
         <p class="text-sm">Certificate rules are future work.</p>
         <Button onclick={save}>Save</Button>
       </Box>

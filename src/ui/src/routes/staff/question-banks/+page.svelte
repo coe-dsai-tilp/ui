@@ -6,7 +6,16 @@
   import Guard from '#lib/components/Guard.svelte';
   import { say } from '#lib/stub/db.svelte.ts';
   import { versions } from './stub.ts';
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveQuestionBanks from '#lib/live/QuestionBanks.svelte';
 </script>
+
+{#if live}
+  <LiveQuestionBanks />
+{:else}
+
 
 <Page title="Question bank" scenarios="05, 14">
   <Guard need="qb.write">
@@ -20,3 +29,4 @@
     </Box>
   </Guard>
 </Page>
+{/if}

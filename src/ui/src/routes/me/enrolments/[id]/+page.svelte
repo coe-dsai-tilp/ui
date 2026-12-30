@@ -31,7 +31,7 @@
   <Page title="404 not found"><p>No such enrolment for this persona.</p></Page>
 {:else}
 <Page title="Progress: {run.name}" scenarios="05, 06">
-  <p>Status <strong>{e.status}</strong>. {done} of {list.length} items done. <a class="underline" href="/runs/{run.id}">Open the run</a></p>
+  <p>Status <strong>{e.status}</strong>. {done} of {list.length} items done. <a class="btn-main" href="/runs/{run.id}">Open the run</a></p>
   <progress max={list.length} value={done} aria-label="Items done"></progress>
   <Box title="Items">
     <ul class="list-disc pl-5">
@@ -45,7 +45,7 @@
     <Box title="Mark this run complete">
       <p class="text-sm">You can mark it complete even with items unfinished.</p>
       {#if done < list.length}<Check label="Also mark the {list.length - done} unfinished items done" bind:checked={markAll} />{/if}
-      <Button onclick={() => completeEnrolment(e, markAll)}>Mark complete</Button>
+      <Button variant="primary" onclick={() => completeEnrolment(e, markAll)}>Mark complete</Button>
     </Box>
   {/if}
   <Box title="Certificate">

@@ -28,7 +28,16 @@
     say('201 course created.');
     slug = title = summary = '';
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveStaffCourses from '#lib/live/StaffCourses.svelte';
 </script>
+
+{#if live}
+  <LiveStaffCourses />
+{:else}
+
 
 <Page title="Courses" scenarios="04, 14">
   <Guard need="course.update">
@@ -47,8 +56,9 @@
         <Input label="Slug" bind:value={slug} error={errors.slug} />
         <Input label="Title" bind:value={title} error={errors.title} />
         <Input label="Summary" bind:value={summary} />
-        <Button onclick={create}>Create course</Button>
+        <Button variant="primary" onclick={create}>Create course</Button>
       </Box>
     {/if}
   </Guard>
 </Page>
+{/if}

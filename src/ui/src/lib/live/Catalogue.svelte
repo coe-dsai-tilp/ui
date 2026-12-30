@@ -1,7 +1,7 @@
 <script lang="ts">
   // GET /courses (api.md 5.3), public.
   import Page from '#lib/components/Page.svelte';
-  import Box from '#lib/components/Box.svelte';
+  import CourseCard from '#lib/components/CourseCard.svelte';
   import Input from '#lib/components/Input.svelte';
   import { all, message, latestRead } from '#lib/api/client.ts';
   import { session } from '#lib/api/session.svelte.ts';
@@ -11,6 +11,7 @@
   let loading = $state(true);
   let error = $state('');
   let q = $state('');
+  const runsOf = (c: (typeof courses)[number]) => c.current_runs.length;
   const found = $derived(courses.filter((c) => `${c.title} ${c.summary}`.toLowerCase().includes(q.toLowerCase())));
 
   const reads = latestRead();
@@ -34,14 +35,12 @@
   {:else if error}
     <p role="alert">{error}</p>
   {:else}
-    {#each found as c (c.id)}
-      <Box title={c.title}>
-        <p>{c.summary}</p>
-        <p class="text-sm">{c.org.name}. Current runs: {c.current_runs.length}</p>
-        <a class="underline" href="/courses/{c.slug}">Open {c.title}</a>
-      </Box>
-    {:else}
-      <p>No course matches.</p>
-    {/each}
+    <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      {#each found as c (c.id)}
+        <CourseCard title={c.title} summary={c.summary} org={c.org.name} runs={runsOf(c)} href="/courses/{c.slug}" />
+      {:else}
+        <p>No course matches.</p>
+      {/each}
+    </div>
   {/if}
 </Page>

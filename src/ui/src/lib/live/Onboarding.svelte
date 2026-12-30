@@ -73,7 +73,7 @@
 {#if !session.me}
   <Page title="401 unauthenticated"><p><a class="underline" href="/signin">Sign in</a> first.</p></Page>
 {:else if session.me.onboarding.finished}
-  <Page title="On-boarding"><p>On-boarding is finished. <a class="underline" href="/me">Go to My learning</a></p></Page>
+  <Page title="On-boarding"><p>On-boarding is finished. <a class="btn-main" href="/me">Go to My learning</a></p></Page>
 {:else}
   <Page title="On-boarding" scenarios="02, 03">
     <Input label="Date of birth (YYYY-MM-DD)" bind:value={dob} error={errors.date_of_birth} placeholder="2004-08-15" />

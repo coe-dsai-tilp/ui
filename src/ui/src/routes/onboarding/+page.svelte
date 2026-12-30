@@ -93,7 +93,7 @@
         <p class="text-sm break-all">Version https://forge.example/privacy/raw/commit/4f1c9e2/notice.md, SHA-256 {'a'.repeat(64)}</p>
         <Check label="I consent to processing for using the platform (required)" bind:checked={core} />
         <Check label="Send me news about other courses (optional)" bind:checked={marketing} />
-        <Button disabled={!core} onclick={() => (step = 2)}>Continue</Button>
+        <Button variant="primary" disabled={!core} onclick={() => (step = 2)}>Continue</Button>
       </Box>
     {:else if step === 2}
       <Box title="Your details">
@@ -105,7 +105,7 @@
           <p class="text-sm">You may enrol. Your guardian gets an email naming each run you join.</p>
         {/if}
         <Input label="APAAR / ABC ID (optional)" bind:value={apaar} error={errors.apaar} />
-        <div class="flex gap-2"><Button onclick={() => (step = 1)}>Back</Button><Button onclick={details}>Continue</Button></div>
+        <div class="flex gap-2"><Button onclick={() => (step = 1)}>Back</Button><Button variant="primary" onclick={details}>Continue</Button></div>
       </Box>
     {:else if step === 3}
       <Box title="Your display name">
@@ -118,7 +118,7 @@
         </fieldset>
         <Button onclick={shuffle}>Shuffle suggestions</Button>
         <Input label="Or type your own (1 to 64 characters, at least one letter)" bind:value={shown} error={errors.shown} />
-        <div class="flex gap-2"><Button onclick={() => (step = 2)}>Back</Button><Button onclick={pickName}>Continue</Button></div>
+        <div class="flex gap-2"><Button onclick={() => (step = 2)}>Back</Button><Button variant="primary" onclick={pickName}>Continue</Button></div>
       </Box>
     {:else if step === 4}
       <Box title="Check and confirm">
@@ -133,7 +133,7 @@
         <div class="flex gap-2"><Button onclick={() => (step = 3)}>Back</Button><Button onclick={confirm}>Confirm</Button></div>
       </Box>
     {:else}
-      <p>Done, {shown}. <a class="underline" href="/">Browse the catalogue</a></p>
+      <p>Done, {shown}. <a class="btn-main" href="/">Browse the catalogue</a></p>
     {/if}
   {/if}
 </Page>

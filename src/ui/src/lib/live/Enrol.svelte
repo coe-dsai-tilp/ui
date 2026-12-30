@@ -44,6 +44,7 @@
     if (!run || busy || !activeUser() || !onboarded()) return;
     const auth = authSnapshot();
     const target = run.id;
+    const name = run.name;
     const route = id;
     const stillHere = () => mounted && currentAuth(auth) && id === route && run?.id === target;
     busy = true;
@@ -53,7 +54,11 @@
       say(`Enrolled in ${run.name}.`);
       await goto(`/me/enrolments/${e.id}`);
     } catch (e) {
-      if (!stillHere()) return;
+      if (!stillHere()) {
+        // Moved to another page meanwhile: still say that it failed, and for which run.
+        if (currentAuth(auth)) say(`Enrolling in ${name} failed: ${message(e)}`);
+        return;
+      }
       const enrolment = e instanceof ApiError ? (e.problem.enrolment as { id?: string } | undefined) : undefined;
       say(message(e));
       if (enrolment?.id) await goto(`/me/enrolments/${enrolment.id}`);
@@ -72,11 +77,11 @@
 {:else}
   <Page title="Enrol: {run.name}" scenarios="01, 03, 13">
     {#if !session.me}
-      <p><a class="underline" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
+      <p><a class="btn-main" href="/signin?next=/runs/{run.id}/enrol">Sign in to enrol</a></p>
     {:else if !activeUser()}
       <p>Learning is unavailable for this account.</p>
     {:else if !onboarded()}
-      <p>Finish on-boarding before you enrol. <a class="underline" href="/onboarding?next=/runs/{run.id}/enrol">Complete on-boarding</a></p>
+      <p>Finish on-boarding before you enrol. <a class="btn-main" href="/onboarding?next=/runs/{run.id}/enrol">Complete on-boarding</a></p>
     {:else}
       <Box title="You are enrolling in">
         <dl class="grid grid-cols-[max-content_1fr] gap-x-4 text-sm">
@@ -90,8 +95,8 @@
       </Box>
       {#if session.me.is_minor}<p>You are under 18. Messages to your guardian are not built in the API yet.</p>{/if}
       <div class="flex flex-wrap items-center gap-3">
-        <Button onclick={accept} disabled={busy}>Enrol</Button>
-        <a class="underline" href="/runs/{run.id}">Back to the run</a>
+        <Button variant="primary" onclick={accept} disabled={busy}>Enrol</Button>
+        <a class="btn-ghost" href="/runs/{run.id}">Back to the run</a>
       </div>
     {/if}
   </Page>

@@ -29,7 +29,16 @@
     // Clear the boxes only after a correction is made, so a missing reason keeps the typed name.
     if (ok) why = name = '';
   }
+
+  // Live mode (VITE_API_URL set): the same screen on the real API.
+  import { live } from '#lib/api/client.ts';
+  import LiveAdminUsers from '#lib/live/AdminUsers.svelte';
 </script>
+
+{#if live}
+  <LiveAdminUsers />
+{:else}
+
 
 <Page title="Users" scenarios="02, 08, 09">
   <Guard need="user.read">
@@ -58,3 +67,4 @@
     {/if}
   </Guard>
 </Page>
+{/if}

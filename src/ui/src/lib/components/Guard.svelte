@@ -8,5 +8,5 @@
 {#if can(need)}
   {@render children()}
 {:else}
-  <p class="border border-gray-400 p-3">403 forbidden. {ui.persona} does not hold <code>{need}</code>. Change the persona in the header.</p>
+  <p class="rounded-card border border-line bg-card p-4">403 forbidden. {ui.persona} does not hold <code>{need}</code>. Change the persona in the header.</p>
 {/if}
