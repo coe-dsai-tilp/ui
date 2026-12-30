@@ -57,7 +57,15 @@
   }));
 
   // The service names a reader by id; show the name that was picked.
-  const warningText = (w: string, picked: Person[]) => picked.reduce((s, p) => s.replace(`user ${p.id}`, p.display_name), w);
+  // A warning names a reader by id ("user <id> holds no staff permission ..."): put
+  // their name in, from the saved note's readers (the service names them) or from
+  // the people picked, whichever has a real name and not only "User 0000a6".
+  const real = (p?: Person) => !!p && !/^User [0-9a-f]{6}$/i.test(p.display_name);
+  const warningText = (w: string, readers: Person[], picked: Person[]) =>
+    [...readers, ...picked].reduce((s, p) => {
+      const best = [readers.find((r) => r.id === p.id), picked.find((r) => r.id === p.id)].find(real) ?? p;
+      return s.replace(`user ${p.id}`, best.display_name);
+    }, w);
 
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -82,7 +90,7 @@
         body: n.body.trim()
       });
       if (t.warnings?.length) {
-        saved = { ref: t.ref, warnings: t.warnings.map((w) => warningText(w, sent)) };
+        saved = { ref: t.ref, warnings: t.warnings.map((w) => warningText(w, t.audience, sent)) };
         writing = false;
         n = { run: '', aboutType: '', aboutRef: '', title: '', body: '' };
         readers = [];

@@ -115,22 +115,17 @@ The service now sends what `api.md` asks for, and the UI uses it:
 
 Worth raising with the forum team:
 
-1. A note's readers come as user ids only. An author often may not ask Core for
-   their names (`/users/lookup` answers only for people the caller may see), so the
-   UI shows "User 0000a6" for those. Names with `audience`, as with `author_name`,
-   would fix it.
-2. `reported_post` has `author_id` but no `author_name`. For a reported thread the UI
-   reads the thread for the name; for a reported reply it cannot, and shows the id.
-3. The warnings on a new note ("holds no staff permission at this run") never come.
-   The service asks Core's `/internal/permission-holders` for `note.create`,
-   `note.read`, `post.moderate` and `infraction.record`, and Core answers 422 ("The
-   holders of this permission cannot be listed"), so it skips all warnings. The UI
-   shows them when they come (stub mode has them).
-4. Threads and replies come flat (`author_id` and `author_name`, `run_id`,
+1. Threads and replies come flat (`author_id` and `author_name`, `run_id`,
    `assignee_id`), not as `api.md`'s `author`, `run` and `assignee`. The live client
    turns them into the design's shapes.
-5. `GET /me/capabilities` without `?run=` does not include run-scoped roles, so the
+2. `GET /me/capabilities` without `?run=` does not include run-scoped roles, so the
    UI also asks each Run where the caller holds a role, and merges the answers.
+
+Fixed in the service since (api `final-api` 9e9ca70 and pgdb `develop` 4dcb2ec): a
+thread names its readers, invited people and reported author (`names`, and
+`reported_post.author_name`), and a new note has its warnings ("holds no staff
+permission at this run"). The UI uses them; with an older service it still asks Core
+for the names, and shows "User 0000a6" for those Core does not name.
 
 ## Files and invited people
 
@@ -167,6 +162,10 @@ Worth raising with the forum team:
   its answer is lost, a quick switch of queue tabs, and a thread of 520 replies. It gives
   Meera and Gopal one more role and adds the replies with `psql`, on the local database
   only.
+- `python3 scripts/live-check-7.py`, on a fresh database: names from the service (a
+  note's readers, its warning, a reported reply's author), with Core's `/users/lookup`
+  blocked in the browser. Needs api `final-api` 9e9ca70 and pgdb `develop` 4dcb2ec or
+  later.
 
 ## Demo people in live mode
 

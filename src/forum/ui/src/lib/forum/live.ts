@@ -143,8 +143,11 @@ async function thread(raw: Raw): Promise<Thread> {
   const partIds = Array.isArray(raw.participants) ? (raw.participants as unknown[]).map(String) : [];
   const rp = raw.reported_post as Record<string, unknown> | undefined | null;
   if (rp) remember(rp.author_id, rp.author_name);
+  // The service names the readers, the invited people and the reported author
+  // (names: id to name). Core is asked only for those it did not name.
+  for (const [id, n] of Object.entries((raw.names as Record<string, unknown> | undefined) ?? {})) remember(id, n);
   await lookup([...audienceIds, ...partIds, ...(rp?.author_id ? [String(rp.author_id)] : [])]);
-  // reported_post has no author_name: for a reported thread, its own answer has it.
+  // An older service gave reported_post no author_name: then the reported thread has it.
   if (rp?.author_id && !known.has(String(rp.author_id)) && raw.target_thread_id)
     await forum<Raw>(`/threads/${encodeURIComponent(String(raw.target_thread_id))}`).then(({ data }) => remember(data.author_id, data.author_name)).catch(() => {});
   const t: Thread = {
