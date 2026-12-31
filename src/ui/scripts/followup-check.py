@@ -12,7 +12,11 @@ Exits 1 when a check fails.
    that makes sense on the next page, and none after a sign-out.
 4. Manage run: after a save whose answer was lost, saving again says it is
    saved already, not "you typed 20, now 20".
-5. On a phone, the message after Save (a refusal at the bottom) is in view.
+5. On a phone, the message after Save (a refusal at the bottom) is in view,
+   also when the same refusal comes a second time.
+Review of PR #11:
+6. A Load more that fails (Roles, Audit) keeps the rows and offers Try again.
+7. A date typed in UTC (…Z), given back by the API in IST, counts as saved.
 """
 import json, os, re, subprocess, sys, uuid, urllib.request, urllib.error
 from playwright.sync_api import sync_playwright, expect
@@ -97,6 +101,13 @@ with sync_playwright() as p:
         first = rows.count()
         pg.get_by_role("button", name="Load more").click()
         check("roles: Load more adds the next page", lambda: expect(rows).not_to_have_count(first))
+        # A Load more that fails keeps the rows, and can be tried again.
+        expect(pg.get_by_role("button", name="Load more")).to_be_enabled(); have = rows.count()
+        slow(pg, [{"m": "GET", "u": "/role-grants\\?.*cursor=", "d": 200, "fail": True}])
+        pg.get_by_role("button", name="Load more").click()
+        check("roles: a failed Load more keeps the rows and says so", lambda: (expect(pg.get_by_text(re.compile("^Could not load more grants"))).to_be_visible(), expect(rows).to_have_count(have), expect(pg.get_by_role("button", name="Try again")).to_be_enabled()))
+        slow(pg, []); pg.get_by_role("button", name="Try again").click()
+        check("roles: Try again adds the next page", lambda: (expect(rows).not_to_have_count(have), expect(pg.get_by_text(re.compile("^Could not load more grants"))).to_have_count(0)))
         # One person, by email: current grants hide an ended one, All shows it.
         pg.get_by_label("Person (exact email or user id, optional)").fill(ENDED); pg.get_by_role("button", name="Show").click()
         check("roles: an ended grant is not listed as current", lambda: expect(pg.get_by_text("No grants for this person at this scope.")).to_be_visible())
@@ -186,8 +197,46 @@ with sync_playwright() as p:
             ph.wait_for_timeout(900)
             box = status.bounding_box(); assert box and box["y"] >= -1 and box["y"] + box["height"] <= 740 + 1, f"message at y={box and box['y']}"
         check("phone: the message after Save is in view", in_view)
+        # The same refusal again: the message does not change, but is brought into view again.
+        save.scroll_into_view_if_needed(); ph.wait_for_timeout(300)
+        assert status.bounding_box()["y"] < -1, "the message should be out of view before the second Save"
+        save.click()
+        check("phone: the same message a second time is in view again", in_view)
 
     section('5. A phone: the message after Save is in view.', s5)
+    def s6():
+        # 6. Audit: a Load more that fails keeps the events (pages from a stub route).
+        pg = page("boss"); calls = []
+        def audit(route):
+            u = route.request.url; calls.append(u)
+            if "cursor=" in u and len([c for c in calls if "cursor=" in c]) == 1:
+                return route.fulfill(status=500, content_type="application/problem+json", body=json.dumps({"type": "https://commons.example/problems/internal", "title": "Internal error", "status": 500}))
+            n = "m" if "cursor=" in u else ""
+            items = [{"id": f"e{i}{n}", "occurred_at": "2026-12-29T10:00:00+05:30", "action": "run.approve", "actor": None, "object": None, "client_ip": None, "detail": {}} for i in range(3)]
+            route.fulfill(status=200, content_type="application/json", body=json.dumps({"items": items, "next_cursor": None if n else "c1"}))
+        pg.route(re.compile(r".*/audit-events.*"), audit)
+        pg.goto(B + "/admin/audit"); rows = pg.locator("table tbody tr"); expect(rows).to_have_count(3)
+        pg.get_by_role("button", name="Load more").click()
+        check("audit: a failed Load more keeps the events and says so", lambda: (expect(pg.get_by_text(re.compile("^Could not load more events"))).to_be_visible(), expect(rows).to_have_count(3), expect(pg.get_by_role("button", name="Try again")).to_be_enabled()))
+        pg.get_by_role("button", name="Try again").click()
+        check("audit: Try again adds the next page", lambda: (expect(rows).to_have_count(6), expect(pg.get_by_role("button", name="Load more")).to_have_count(0)))
+    section('6. Audit: a failed Load more.', s6)
+    def s7():
+        # 7. A date typed in UTC, saved but its answer lost: Save again says saved already.
+        pg = page(who); pg.goto(B + f"/staff/runs/{DRAFT}"); start = pg.get_by_label("starts at", exact=True); expect(start).to_be_enabled()
+        start.fill("2027-02-01T05:30:00Z"); slow(pg, [{"m": "PATCH", "u": f"/runs/{DRAFT}$", "d": 0, "lose": True}])
+        pg.get_by_role("button", name="Save").click(); expect(start).to_be_enabled(); pg.wait_for_timeout(500)
+        pg.get_by_role("button", name="Save").click()
+        check("utc date, answer lost, Save again: saved already", lambda: (expect(pg.get_by_role("status")).to_contain_text("Saved already"), expect(pg.get_by_role("status")).not_to_contain_text("not saved")))
+        check("utc date: the form now shows it as the API gives it", lambda: expect(start).to_have_value(re.compile(r"^2027-02-01T(05:30:00(\.0+)?Z|11:00:00(\.0+)?\+05:30)$")))
+        start.fill("2027-02-01T05:30:00Z"); pg.get_by_role("button", name="Save").click()
+        check("utc date typed again, same instant: nothing changed", lambda: expect(pg.get_by_role("status")).to_contain_text("Nothing changed"))
+        # The same through a 412: the date is saved already, so it is not listed as lost.
+        run, et = api("GET", f"/runs/{DRAFT}", who); pg.goto(B + f"/staff/runs/{DRAFT}"); expect(start).to_be_enabled()
+        start.fill("2027-03-01T03:30:00Z"); api("PATCH", f"/runs/{DRAFT}", who, {"starts_at": "2027-03-01T09:00:00+05:30"}, et)
+        pg.get_by_role("button", name="Save").click()
+        check("utc date, 412 with the same instant: saved already", lambda: (expect(pg.get_by_role("status")).to_contain_text("Saved already"), expect(pg.get_by_role("status")).not_to_contain_text("not saved")))
+    section('7. A date typed in UTC counts as saved.', s7)
     check("no page errors", lambda: errs == [] or (_ for _ in ()).throw(AssertionError(errs[:3])))
     b.close()
 

@@ -14,11 +14,14 @@
     }
     return bottom;
   }
+  // Runs for each say(), also when the same message is said again (a Save
+  // refused twice the same way), so it is brought into view each time.
   $effect(() => {
     const m = ui.message;
+    const n = ui.said;
     if (!m || !box) return;
     tick().then(() => {
-      if (!box || ui.message !== m) return;
+      if (!box || ui.message !== m || ui.said !== n) return;
       const r = box.getBoundingClientRect();
       const top = headerBottom();
       if (r.top >= top && r.bottom <= window.innerHeight) return;
@@ -29,5 +32,5 @@
 </script>
 
 <div role="status" aria-live="polite" bind:this={box}>
-  {#if ui.message}<p class="mb-4 rounded-field border border-line border-l-4 border-l-brand bg-card px-4 py-3 text-sm">{ui.message}</p>{/if}
+  {#key ui.said}{#if ui.message}<p class="mb-4 rounded-field border border-line border-l-4 border-l-brand bg-card px-4 py-3 text-sm">{ui.message}</p>{/if}{/key}
 </div>

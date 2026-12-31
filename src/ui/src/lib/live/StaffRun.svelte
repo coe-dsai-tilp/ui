@@ -61,6 +61,18 @@
   }
   const fieldName: Record<keyof Form, string> = { name: 'name', starts_at: 'starts at', ends_at: 'ends at', enrol_opens_at: 'enrol opens at', enrol_closes_at: 'enrol closes at', capacity: 'capacity', access_mode: 'access mode', access_audience: 'audience' };
   const shown = (v: string) => (v === '' ? 'empty' : v);
+  // What a field means, not how it was typed: a date is its instant (so
+  // 2027-02-01T05:30:00Z and 2027-02-01T11:00:00+05:30 are the same), a name and a
+  // capacity are trimmed, and the audience counts only when the run is not closed.
+  const isDate = (k: keyof Form): k is (typeof dates)[number] => (dates as readonly string[]).includes(k);
+  function meaning(f: Form, k: keyof Form): string | number | null {
+    if (isDate(k)) return f[k] ? time(f[k]) : null;
+    if (k === 'name') return f.name.trim();
+    if (k === 'capacity') return f.capacity.trim() ? Number(f.capacity.trim()) : null;
+    if (k === 'access_audience') return f.access_mode === 'closed' ? null : f.access_audience;
+    return f[k];
+  }
+  const same = (a: Form, b: Form, k: keyof Form) => meaning(a, k) === meaning(b, k);
 
   const reads = latestRead();
   // Whether the run was read: a caller may need to say that it was not.
@@ -147,7 +159,8 @@
 
     const body: Record<string, unknown> = {};
     if (form.name.trim() !== run.name) body.name = form.name.trim();
-    for (const k of dates) if ((form[k] || null) !== (run[k] ?? null)) body[k] = form[k] || null;
+    // A date typed again with another offset, for the same instant, is not a change.
+    for (const k of dates) if ((form[k] ? time(form[k]) : null) !== (run[k] ? time(run[k]) : null)) body[k] = form[k] || null;
     const capacity = cap ? Number(cap) : null;
     if (capacity !== run.capacity) body.capacity = capacity;
     if (form.access_mode !== run.access_mode) body.access_mode = form.access_mode;
@@ -175,7 +188,7 @@
       // save of this user went through though its answer was lost). Load the
       // current version and say, field by field, what is not saved yet.
       if (err instanceof ApiError && err.status === 412) {
-        const changed = (Object.keys(started) as (keyof Form)[]).filter((k) => mine[k] !== started[k]);
+        const changed = (Object.keys(started) as (keyof Form)[]).filter((k) => !same(mine, started, k));
         const loaded = await refresh();
         // Moved to another page, or signed out, while it loaded: the next page gets
         // a message that stands on its own, and another person gets none.
@@ -187,7 +200,8 @@
           say(`412 precondition-failed: the run was changed by someone else first, and their version could not be loaded${error ? ` (${error})` : ''}. Reload the page before saving again.`);
         } else {
           // A field that now holds what was typed is saved already: not listed as lost.
-          const lost = changed.filter((k) => mine[k] !== form[k]);
+          // Compared by meaning, as the server may give a date back in another offset.
+          const lost = changed.filter((k) => !same(mine, form, k));
           const list = lost.map((k) => `${fieldName[k]} (you typed ${shown(mine[k])}, now ${shown(form[k])})`).join('; ');
           if (changed.length && !lost.length) say('Saved already: the run has the values you typed. An earlier save went through.');
           else say(`412 precondition-failed: the run was changed by someone else first. The current version is loaded, so your changes were not saved${list ? `: ${list}` : ''}. Make them again and save.`);

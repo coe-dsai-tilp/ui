@@ -45,6 +45,8 @@
   let grants: Grant[] = $state([]);
   let cursor: string | null = $state(null);
   let more = $state(false);
+  // A failed Load more: said beside the button, and the rows read so far stay.
+  let moreError = $state('');
   let loading = $state(true);
   let error = $state('');
   let personError = $state('');
@@ -127,6 +129,7 @@
     const a = applied;
     // A Load more still out belongs to the old list: its answer is dropped.
     more = false;
+    moreError = '';
     personError = '';
     if (a.type !== 'platform' && !a.id) {
       grants = [];
@@ -170,6 +173,7 @@
     if (!cursor || more) return;
     const current = reads.start();
     more = true;
+    moreError = '';
     try {
       const page = await get<Page_>(listPath(applied, personId, cursor));
       if (!current()) return;
@@ -178,7 +182,8 @@
       grants = [...grants, ...page.items.filter((g) => !have.has(g.id))];
       cursor = page.next_cursor;
     } catch (e) {
-      if (current()) error = message(e);
+      // Keep the rows and the cursor, so Load more can be pressed again.
+      if (current()) moreError = `Could not load more grants: ${message(e)}`;
     } finally {
       if (current()) more = false;
     }
@@ -327,7 +332,8 @@
             <tr><td colspan="5">{applied.person ? 'No grants for this person at this scope.' : applied.role ? `No ${applied.current ? 'current ' : ''}${applied.role} grants at this scope.` : applied.current ? 'No current grants at this scope.' : 'No grants at this scope.'}</td></tr>
           {/each}
         </Table>
-        {#if cursor}<Button onclick={loadMore} disabled={more}>{more ? 'Loading...' : 'Load more'}</Button>{/if}
+        {#if cursor}<Button onclick={loadMore} disabled={more}>{more ? 'Loading...' : moreError ? 'Try again' : 'Load more'}</Button>{/if}
+        {#if moreError}<p class="text-sm" role="alert">{moreError}</p>{/if}
       {/if}
     </Box>
   </Page>

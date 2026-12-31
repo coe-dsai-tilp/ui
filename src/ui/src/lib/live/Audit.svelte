@@ -20,6 +20,8 @@
   let cursor: string | null = $state(null);
   let loading = $state(true);
   let more = $state(false);
+  // A failed Load more: said beside the button, and the events read so far stay.
+  let moreError = $state('');
   let error = $state('');
   let filterError = $state('');
   let forbidden = $state(false);
@@ -43,6 +45,7 @@
     loading = true;
     // A "Load more" still out belongs to the old filter: its answer is dropped.
     more = false;
+    moreError = '';
     forbidden = false;
     filterError = '';
     get<Page_>(path(a, null))
@@ -65,16 +68,18 @@
   });
 
   async function loadMore() {
-    if (!cursor) return;
+    if (!cursor || more) return;
     const current = reads.start();
     more = true;
+    moreError = '';
     try {
       const reply = await get<Page_>(path(applied, cursor));
       if (!current()) return;
       list = [...list, ...reply.items];
       cursor = reply.next_cursor;
     } catch (e) {
-      if (current()) error = message(e);
+      // Keep the events and the cursor, so Load more can be pressed again.
+      if (current()) moreError = `Could not load more events: ${message(e)}`;
     } finally {
       if (current()) more = false;
     }
@@ -103,7 +108,8 @@
           <tr><td colspan="6">No events{applied ? ` with action ${applied}` : ''}.</td></tr>
         {/each}
       </Table>
-      {#if cursor}<Button onclick={loadMore} disabled={more}>{more ? 'Loading...' : 'Load more'}</Button>{/if}
+      {#if cursor}<Button onclick={loadMore} disabled={more}>{more ? 'Loading...' : moreError ? 'Try again' : 'Load more'}</Button>{/if}
+      {#if moreError}<p class="text-sm" role="alert">{moreError}</p>{/if}
     {/if}
   </Page>
 {/if}

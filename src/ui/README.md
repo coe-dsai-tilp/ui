@@ -82,12 +82,15 @@ their docstrings. `scripts/wire-check.py` checks the screens connected later:
 notices, profile, privacy, the lesson page, settings, the audit log, role
 grants, users, courses and new runs, question banks and revisions (60 checks).
 It needs the platform admin too, and makes new users each time, so it can run
-again on the same database. `scripts/followup-check.py` (17 checks) covers the
+again on the same database. `scripts/followup-check.py` (26 checks) covers the
 Roles list with more than 400 grants (Load more, current or all grants, one
 person by exact email or user id, one role) and the last review points of PR #7: a save
 on Courses or Manage run that fails after the page was left is reported on the
 next page, a save whose answer was lost is not called a conflict, and the
-message is brought into view on a phone. It needs a fresh database with the
+message is brought into view on a phone. It also covers the review of PR #11: a
+Load more that fails (Roles, Audit) keeps the rows and offers Try again, the same
+message said twice is brought into view twice, and a date typed in UTC that the
+API gives back in IST counts as saved. It needs a fresh database with the
 platform admin, and adds 450 users with `psql`, on the local database only.
 
 In live mode, screens outside these flows say "Not connected in live mode"
