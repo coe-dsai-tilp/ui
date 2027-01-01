@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { away } from '#lib/live/away.svelte.ts';
+  // A save, Create run or Create course can end after the person left: see away().
+  const leave = away();
   // Courses of an org (api.md 5.3):
   // - GET /orgs, then GET /orgs/{id}/courses (staff with course.update also see
   //   courses with no current run);
@@ -13,7 +16,7 @@
   import Input from '#lib/components/Input.svelte';
   import Select from '#lib/components/Select.svelte';
   import Table from '#lib/components/Table.svelte';
-  import { ApiError, all, fieldErrors, latestRead, message, post, request } from '#lib/api/client.ts';
+  import { ApiError, all, authSnapshot, fieldErrors, latestRead, message, post, request } from '#lib/api/client.ts';
   import { session } from '#lib/api/session.svelte.ts';
   import type { Course, Org, Run } from '#lib/api/schema.ts';
 
@@ -49,6 +52,14 @@
   let runName = $state('');
   let rowErrors: Record<string, string> = $state({});
   let made: Run | null = $state(null);
+
+  // A save, Create run or Create course that fails after the page was left: the
+  // next page says what failed, unless someone else has signed in meanwhile.
+  const left = (here: () => boolean, auth: ReturnType<typeof authSnapshot>, what: string, e: unknown) => {
+    if (here()) return false;
+    leave.tell(`${what} failed: ${message(e)}`, auth);
+    return true;
+  };
 
   $effect(() => {
     if (!session.me?.id) return;
@@ -88,11 +99,13 @@
     // comes, the answer is not shown in that org's box.
     const into = org.id;
     const same = () => org?.id === into;
+    const auth = authSnapshot();
+    const here = leave.at();
     errors = {};
     note = '';
     busy = true;
+    const sent = { slug: slug.trim(), title: title.trim(), summary: summary.trim() };
     try {
-      const sent = { slug: slug.trim(), title: title.trim(), summary: summary.trim() };
       const c = await post<Course>(`/orgs/${encodeURIComponent(into)}/courses`, sent);
       if (!same()) return;
       note = `Created ${c.title}. It stays out of the public catalogue until it has a current run.`;
@@ -100,7 +113,7 @@
       if (slug.trim() === sent.slug && title.trim() === sent.title && summary.trim() === sent.summary) slug = title = summary = '';
       await refresh();
     } catch (e) {
-      if (!same()) return;
+      if (left(here, auth, `Creating the course "${sent.title || sent.slug}"`, e) || !same()) return;
       const f = fieldErrors(e);
       errors = Object.keys(f).length ? f : { form: message(e) };
     } finally {
@@ -140,6 +153,8 @@
 
   async function saveCourse(c: Course) {
     const mine = turn;
+    const auth = authSnapshot();
+    const here = leave.at();
     rowErrors = {};
     busy = true;
     try {
@@ -153,6 +168,7 @@
       // The fields are disabled while saving, so nothing typed is lost.
       if (mine === turn) open = '';
     } catch (e) {
+      if (left(here, auth, `Saving the course "${c.title}"`, e)) return;
       // An answer for a row that is no longer open is not shown under another.
       if (mine !== turn) return;
       if (e instanceof ApiError && e.status === 412) {
@@ -174,14 +190,17 @@
       rowErrors = { name: 'A name is required.' };
       return;
     }
+    const auth = authSnapshot();
+    const here = leave.at();
+    const sentName = runName.trim();
     busy = true;
     try {
-      const sentName = runName.trim();
       const reply = await post<Run>(`/courses/${encodeURIComponent(c.slug)}/runs`, { name: sentName });
       // The new run shows under the course it was made for, if that row is still open.
       if (mine === turn) made = reply;
       if (mine === turn && runName.trim() === sentName) runName = '';
     } catch (e) {
+      if (left(here, auth, `Creating the run "${sentName}" in ${c.title}`, e)) return;
       if (mine !== turn) return;
       const f = fieldErrors(e);
       rowErrors = Object.keys(f).length ? f : { form: message(e) };

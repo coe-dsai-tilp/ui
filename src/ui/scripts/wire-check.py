@@ -280,11 +280,11 @@ def main(p):
         expect(box("Schedule of the current revision")).to_be_visible()))
     pg.goto(BASE + "/staff/roles")
     view = box("Grants")
-    view.get_by_role("combobox").select_option("course")
+    view.get_by_role("combobox").first.select_option("course")
     view.get_by_label("Course slug or id").fill("intro-signals")
     view.get_by_role("button", name="Show").click()
     check("an org admin lists the grants of a course in the org", lambda: (expect(view.locator("table caption")).to_contain_text("course intro-signals"), expect(view.get_by_role("alert")).to_have_count(0)))
-    view.get_by_role("combobox").select_option("platform")
+    view.get_by_role("combobox").first.select_option("platform")
     view.get_by_role("button", name="Show").click()
     check("but not the platform's", lambda: expect(view.get_by_text(re.compile("cannot read the grants"))).to_be_visible())
 

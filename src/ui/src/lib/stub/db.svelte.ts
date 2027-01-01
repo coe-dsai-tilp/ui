@@ -5,7 +5,8 @@ import type { DateChange, EnrolmentNext, NoticeNext, UserNext } from '#lib/api/p
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
-export const ui = $state({ persona: 'visitor', message: '' });
+// said counts each say(), so the same message said again is shown (and announced) again.
+export const ui = $state({ persona: 'visitor', message: '', said: 0 });
 export const db = $state({
   runs: clone(d.runs),
   courses: clone(d.courses),
@@ -45,7 +46,10 @@ export function withOffset(s: string) {
   return +mo >= 1 && +mo <= 12 && +day >= 1 && +day <= days && +h <= 23 && +mi <= 59 && +sec <= 59 && +om <= 59 && +oh * 60 + +om <= 14 * 60 && !Number.isNaN(time(s));
 }
 
-export const say = (m: string) => (ui.message = m);
+export const say = (m: string) => {
+  ui.message = m;
+  ui.said++;
+};
 export const me = (): UserNext | undefined => db.users[ui.persona];
 export const active = () => me()?.status === 'active';
 
